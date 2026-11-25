@@ -60,6 +60,9 @@ docker run --rm ghcr.io/salk-harnessing-plants-initiative/bloomctl:staging \
   annotation (a `bloom-annotation/1` file from the GO and pathway workflow) as its next build, or
   fetch its ready build, checked against Bloom's record. Download exits 4 while a build is still
   uploading and 3 when there is none.
+- **[write]** `bloomctl scrna de load <dataset> <file> --key KEY [--genotypes G1 G2]` — add a
+  differential expression result from the file a dataset was loaded from. See
+  [below](#bloomctl-scrna-de-load).
 - **[write]** `bloomctl scrna enrichment upload <file> --build-id N [--run-id R]` — record a
   dataset's GO and pathway enrichment (`bloom-enrichment/1`) against an annotation build, linking
   the dataset to the build's genome version when it has none.
@@ -764,6 +767,36 @@ Notes:
 - The DE is written after the counts and before the dataset is finished, so a stopped load
   continues it.
 - The Cell Ranger pipeline passes `--de-key de`.
+
+## `bloomctl scrna de load`
+
+Adds a differential expression result to a dataset that is already loaded. The result is a
+`rank_genes_groups` block in `uns[KEY]` of the file the dataset was loaded from; a different
+file is refused with the fingerprint the dataset expects. Each call loads one block as one DE
+run, and it shows on the expression page's DE tab under each cell type's Comparison picker.
+
+```bash
+# MYB41: pFACT vs Col-0 within each cluster (one call per block)
+bloomctl scrna de load 19 MYB41_snRNAseq_final_bloom.h5ad \
+  --key de_genotype_pFACT_vs_Col0 --genotypes pFACT Col-0 -p prod-writer --dry-run
+```
+
+The block's shape decides what is stored:
+
+| Block | Stored per cell type | Options |
+|---|---|---|
+| `reference = "rest"` | `<type>_vs_rest`, plus the cell-type panel's markers | none |
+| `reference` = a cell type, e.g. `"c5"` | `<type>_vs_c5`, under the tested type | none |
+| one column per cell type, two genotypes | `G1_vs_G2` with each genotype's cell count | `--genotypes G1 G2` |
+
+Notes:
+
+- `--genotypes` names the pair because such blocks describe their groups in prose; the fold
+  change is positive when higher in G1. Both must be genotypes the dataset records.
+- A cell type with no results (too few cells) is stored as not tested, with its cell counts.
+- Running the same command again continues a stopped load and writes nothing twice.
+- Needs a writer or admin login. The pipeline's account can only add DE while it is still
+  loading a dataset.
 
 **List** needs any login. It reports what the bucket holds — each object's fingerprint,
 its size in bytes, when it arrived, and the dataset recording that fingerprint, where one

@@ -9,12 +9,15 @@ under the form they act on:
                    checking both
   hdf5 download  — anyone signed in gets a dataset's file back, checked against its fingerprint
   hdf5 list      — what is stored, with each object's size and the dataset it belongs to
+
+`de load` adds a differential expression result from a loaded dataset's own file.
 """
 
 from __future__ import annotations
 
 import click
 
+from .de import de as de_cmd
 from .download import download as download_cmd
 from .enrichment import enrichment as enrichment_cmd
 from .list_files import list_files as list_cmd
@@ -36,3 +39,4 @@ hdf5.add_command(download_cmd)
 hdf5.add_command(list_cmd)
 scrna.add_command(hdf5)
 scrna.add_command(enrichment_cmd)
+scrna.add_command(de_cmd)
