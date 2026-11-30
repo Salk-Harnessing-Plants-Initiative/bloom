@@ -13,8 +13,8 @@ and this project uses [PEP 440](https://peps.python.org/pep-0440/) versioning
 - `scrna de load <dataset> <file> --key KEY [--genotypes G1 G2]` adds a differential expression
   result to a loaded dataset, from the file it was loaded from (checked by fingerprint). It
   takes each cluster against the rest, each against one cluster, or, with `--genotypes`, two
-  genotypes within each cluster; a cluster with no results is stored as not tested. A rerun
-  continues a stopped load.
+  genotypes within each cluster, checked against the block's own group and reference; a
+  cluster with no results is stored as not tested. A rerun continues a stopped load.
 
 ## [0.1.0a20] - 2026-11-10 — genome browser builds
 

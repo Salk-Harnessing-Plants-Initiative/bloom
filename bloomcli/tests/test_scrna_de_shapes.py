@@ -102,13 +102,45 @@ def test_a_cell_type_with_no_results_has_no_genes():
 def test_the_run_is_named_for_its_method_and_fingerprinted_with_its_genotypes():
     result = _read(_genotype_block(), ("mut", "WT"))
     assert result.method == "negative binomial GLM, Wald test-within-cluster"
-    assert result.params_hash != _read(_genotype_block(), ("WT", "mut")).params_hash
     assert result.params_hash == _read(_genotype_block(), ("mut", "WT")).params_hash
+    assert result.params_hash != _de.fingerprint(result.method, result.params)
 
 
-def test_swapping_the_genotypes_swaps_the_groups_not_the_values():
-    a = _read(_genotype_block(), ("WT", "mut")).comparisons[0]
-    assert (a.group1, a.group2, a.n_group1, a.n_group2) == ("WT", "mut", 1, 2)
+def test_a_block_under_another_key_is_another_run():
+    genotype = _de_shapes.from_block(_genotype_block(), "de_y", "leiden", CELLS, ("mut", "WT"))
+    assert genotype.params_hash != _read(_genotype_block(), ("mut", "WT")).params_hash
+    vs_cluster = _de_shapes.from_block(_cluster_block("C"), "de_y", "leiden", CELLS)
+    assert vs_cluster.params_hash != _read(_cluster_block("C")).params_hash
+
+
+def test_genotypes_in_the_wrong_order_are_refused_with_the_right_one():
+    with pytest.raises(LoadError, match="other way round: --genotypes mut WT"):
+        _read(_genotype_block(), ("WT", "mut"))
+
+
+def test_genotypes_the_block_doesnt_compare_are_refused():
+    cells = {**CELLS, "genotypes": ["WT", "mut", "oe", "WT", "oe", "WT"]}
+    with pytest.raises(LoadError, match="'mut nuclei.*'WT nuclei.*not 'oe' with 'WT'"):
+        _de_shapes.from_block(_genotype_block(), "de_x", "leiden", cells, ("oe", "WT"))
+
+
+def test_a_genotype_is_matched_as_a_whole_word():
+    cells = {**CELLS, "genotypes": ["WT", "mut", "mut2", "WT", "mut2", "WT"]}
+    with pytest.raises(LoadError, match="not 'mut2' with 'WT'"):
+        _de_shapes.from_block(_genotype_block(), "de_x", "leiden", cells, ("mut2", "WT"))
+    hyphen = _genotype_block(group="Col-0 nuclei", reference="pFACT nuclei")
+    cells = {**CELLS, "genotypes": ["Col-0", "pFACT", "Col", "Col-0", "pFACT", "Col-0"]}
+    with pytest.raises(LoadError, match="not 'Col' with 'pFACT'"):
+        _de_shapes.from_block(hyphen, "de_x", "leiden", cells, ("Col", "pFACT"))
+    result = _de_shapes.from_block(hyphen, "de_x", "leiden", cells, ("Col-0", "pFACT"))
+    assert result.comparisons[0].contrast == "Col-0_vs_pFACT"
+
+
+def test_a_block_that_doesnt_describe_its_group_is_refused():
+    stored = _genotype_block()
+    del stored["params"]["group"]
+    with pytest.raises(LoadError, match="no params group"):
+        _read(stored, ("mut", "WT"))
 
 
 def test_a_dataset_without_genotypes_is_refused():
@@ -138,6 +170,15 @@ def test_each_cell_type_against_one_cell_type_is_stored_under_the_tested_one():
     ]
     assert result.method == "scanpy-wilcoxon-vs-cluster"
     assert not result.one_vs_rest
+
+
+def test_against_a_cluster_pct_2_is_that_clusters_share():
+    stored = _cluster_block("C")
+    stored["pts"] = pd.DataFrame({"A": [0.9, 0.5, 0.1], "B": [0.8, 0.4, 0.2],
+                                  "C": [0.3, 0.2, 0.7]}, index=GENES)
+    a = _read(stored).comparisons[0]
+    assert [(g["gene"], g["pct_1"], g["pct_2"]) for g in a.genes] == [
+        ("G1", 0.9, 0.3), ("G2", 0.5, 0.2), ("G3", 0.1, 0.7)]
 
 
 def test_the_reference_gets_no_comparison_of_its_own():
@@ -237,6 +278,11 @@ def test_a_stopped_load_continues_in_the_same_run(tmp_path):
     assert len(client.tables["scrna_de_runs"]) == 1
     assert len(client.tables["scrna_de"]) == 3
     assert len(client.tables["scrna_de_genes"]) == 6
+
+
+def test_control_characters_in_the_method_are_not_sent_to_the_terminal():
+    text = _de.describe(_read(_genotype_block(method="GLM\x1b[2J\x07"), ("mut", "WT")))
+    assert "\x1b" not in text and "\x07" not in text
 
 
 def test_the_summary_says_which_shape_and_what_wasnt_tested():

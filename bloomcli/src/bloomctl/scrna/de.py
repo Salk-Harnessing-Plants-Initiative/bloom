@@ -18,6 +18,8 @@ from . import _cells, _de, _de_shapes, _object, _session, _writer
 from ._text import listed, visible
 
 NOT_WRITTEN = "Nothing was written."
+# The pipeline's account may add DE only while it is loading a dataset, and this needs it loaded.
+DE_LOAD_ROLES = ("bloom_writer", "bloom_admin")
 
 
 @click.group(name="de")
@@ -45,26 +47,30 @@ def load(dataset: str, file: Path, key: str, genotypes: tuple[str, str] | None,
 
     The result is read by its shape: each cell type against the rest, each against one cell
     type, or, with --genotypes, two genotypes within each cell type. FILE must be the file
-    DATASET was loaded from. Needs a writer, admin or pipeline login.
+    DATASET was loaded from. Needs a writer or admin login.
     """
-    if not dry_run and not yes and not sys.stdin.isatty():
+    if not dry_run and not yes and not _interactive():
         raise click.ClickException(
             f"there is no terminal to ask for confirmation in. Pass --yes to go ahead, or "
             f"--dry-run to run the checks. {NOT_WRITTEN}")
     conn = _session.connect(profile)
-    if conn.role not in _session.WRITE_ROLES:
+    if conn.role not in DE_LOAD_ROLES:
         raise click.ClickException(
-            f"this login signs in as {conn.role or 'no role'}; loading needs bloom_writer, "
-            f"bloom_admin or bloom_workflows. {NOT_WRITTEN}")
+            f"this login signs in as {conn.role or 'no role'}; adding DE to a loaded dataset "
+            f"needs bloom_writer or bloom_admin. {NOT_WRITTEN}")
     writer = _writer.Writer(conn.client, lambda: _session.connect(profile).client,
-                            _writer.Marker(_writer.marker_path(_object.staging_dir(), dataset)))
+                            _marker(dataset))
     found = _refused(lambda: _dataset(writer, dataset))
+    writer.marker = _marker(found["name"])  # by name, as the upload's, however DATASET was typed
     options = _refused(lambda: _load_options(found))
     _refused(writer.marker.check)
     _refused(lambda: _same_file(found, file))
     cells, result = _refused(lambda: _result(writer, found, file, key, genotypes, options))
     name = visible((found.get("name") or "").strip())
     click.echo(f"Dataset {found['id']} ({name}): {_de.describe(result)}", err=True)
+    if genotypes:
+        for genotype, part in zip(genotypes, ("group", "reference")):
+            click.echo(f"  {visible(genotype)}: {visible(str(result.params[part]))}", err=True)
     if dry_run:
         click.echo(f"Dry run — every check passed. {NOT_WRITTEN}")
         raise click.exceptions.Exit(0)
@@ -90,6 +96,14 @@ def load(dataset: str, file: Path, key: str, genotypes: tuple[str, str] | None,
         n = len(result.comparisons)
         click.echo(f"Loaded uns[{key!r}] into dataset {found['id']} as DE run {run_id}: "
                    f"{n} comparison{'' if n == 1 else 's'}, {result.n_genes:,} gene results")
+
+
+def _interactive() -> bool:
+    return sys.stdin.isatty()
+
+
+def _marker(name: str) -> _writer.Marker:
+    return _writer.Marker(_writer.marker_path(_object.staging_dir(), name))
 
 
 def _refused(call):

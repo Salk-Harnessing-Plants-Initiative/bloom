@@ -792,7 +792,9 @@ The block's shape decides what is stored:
 Notes:
 
 - `--genotypes` names the pair because such blocks describe their groups in prose; the fold
-  change is positive when higher in G1. Both must be genotypes the dataset records.
+  change is positive when higher in G1. Both must be genotypes the dataset records, and G1 and
+  G2 must be the ones the block's `group` and `reference` name; the wrong order or the wrong
+  key is refused.
 - A cell type with no results (too few cells) is stored as not tested, with its cell counts.
 - Running the same command again continues a stopped load and writes nothing twice.
 - Needs a writer or admin login. The pipeline's account can only add DE while it is still

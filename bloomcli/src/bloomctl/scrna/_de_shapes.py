@@ -4,11 +4,12 @@
 - each cluster against one cluster (`reference` = a cluster), stored under the tested cluster;
 - two genotypes within each cluster (`--genotypes GROUP1 GROUP2`): one column per cluster, as
   MYB41's de_genotype_* blocks are. Their params describe the groups in prose, so the pair is
-  named on the command line, and the sign of log2FC follows GROUP1.
+  named on the command line and checked against that prose; the sign of log2FC follows GROUP1.
 """
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from typing import Any
 
@@ -46,12 +47,13 @@ def _against_cluster(stored: Any, key: str, params: dict, annotation: str, sizes
                      reference: str, symbols: dict[str, str] | None) -> Result:
     groups = _de.block_groups(stored, key, params, annotation, sizes)
     comparisons = [
-        Comparison(g, sizes[g], sizes[reference], _de.genes_of(stored, g), group2=reference)
+        Comparison(g, sizes[g], sizes[reference], _de.genes_of(stored, g, reference),
+                   group2=reference)
         for g in sorted(groups) if g != reference
     ]
     method = f"{_de.method_name(params.get('method'))}-vs-cluster"
-    return Result(method, params, _de.fingerprint(method, params), comparisons, symbols or {},
-                  one_vs_rest=False, shape=f"each against {visible(reference)}")
+    return Result(method, params, _de.fingerprint(method, params, key=key), comparisons,
+                  symbols or {}, one_vs_rest=False, shape=f"each against {visible(reference)}")
 
 
 def _within_clusters(stored: Any, key: str, params: dict, annotation: str, cells: dict,
@@ -67,6 +69,7 @@ def _within_clusters(stored: Any, key: str, params: dict, annotation: str, cells
     if absent:
         raise LoadError(f"--genotypes names {listed(map(repr, absent))}, which no cell has; "
                         f"the dataset's genotypes are {listed(present)}")
+    _check_direction(key, params, first, second)
     groups = _de.block_groups(stored, key, params, annotation, sizes)
     counts = Counter(zip(cells["labels"], cells["genotypes"]))
     comparisons = [
@@ -75,6 +78,27 @@ def _within_clusters(stored: Any, key: str, params: dict, annotation: str, cells
         for g in sorted(groups)
     ]
     method = f"{_de.method_name(params.get('method'))}-within-cluster"
-    return Result(method, params, _de.fingerprint(method, params, genotypes=[first, second]),
+    return Result(method, params, _de.fingerprint(method, params, key=key,
+                                                  genotypes=[first, second]),
                   comparisons, symbols or {}, one_vs_rest=False,
                   shape=f"each comparing {visible(first)} with {visible(second)}")
+
+
+def _check_direction(key: str, params: dict, first: str, second: str) -> None:
+    """Refuse unless the block's group names GROUP1 and its reference names GROUP2."""
+    group, reference = params.get("group"), str(params.get("reference"))
+    if not isinstance(group, str):
+        raise LoadError(f"uns[{key!r}] doesn't describe its group (no params group), so which "
+                        "genotype its fold changes follow can't be checked")
+    says = f"uns[{key!r}] compares {visible(group)!r} with {visible(reference)!r}"
+    if _names(group, second) and _names(reference, first):
+        raise LoadError(f"{says}; the order is the other way round: --genotypes "
+                        f"{visible(second)} {visible(first)}")
+    if not (_names(group, first) and _names(reference, second)):
+        raise LoadError(f"{says}, not {visible(first)!r} with {visible(second)!r}; check "
+                        "--genotypes and --key")
+
+
+def _names(text: str, genotype: str) -> bool:
+    """Whether `text` names `genotype` as a whole word (Col-0 is not in Col-01)."""
+    return re.search(rf"(?<![\w-]){re.escape(genotype)}(?![\w-])", text) is not None

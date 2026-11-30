@@ -3,15 +3,20 @@ file a dataset was loaded from as one DE run of that dataset, end to end against
 
 from __future__ import annotations
 
+import importlib
+
 import h5py
 import numpy as np
 import pytest
 from click.testing import CliRunner
+from postgrest import APIError
 from scrna_fake_db import database
 from scrna_fixtures import write_h5ad
 
 from bloomctl.cli import cli
-from bloomctl.scrna import _object
+from bloomctl.scrna import _object, _writer
+
+de_module = importlib.import_module("bloomctl.scrna.de")
 
 LOAD_OPTIONS = {"annotation": "cell_type", "sample_column": "sample", "umap_key": "X_umap",
                 "source_column": None, "genotype_column": "genotype", "control": "WT",
@@ -96,6 +101,8 @@ def test_the_summary_comes_before_anything_is_written(db, h5ad):
     assert result.exit_code == 0, result.output
     assert "2 clusters each comparing mut with WT (NB GLM-within-cluster)" in result.output
     assert "1 not tested" in result.output
+    assert "  mut: mut nuclei of the same cluster" in result.output
+    assert "  WT: WT nuclei of the same cluster" in result.output
     assert "Nothing was written" in result.output
     assert not db.tables.get("scrna_de_runs")
 
@@ -113,6 +120,13 @@ def test_a_genotype_the_dataset_doesnt_record_is_refused(db, h5ad):
     result = _genotype_load("7", h5ad, "--yes")
     assert result.exit_code == 1
     assert "'mut'" in result.output and "WT" in result.output
+    assert not db.tables.get("scrna_de_runs")
+
+
+def test_genotypes_in_the_wrong_order_are_refused(db, h5ad):
+    result = _load("7", str(h5ad), "--key", "de_g", "--genotypes", "WT", "mut", "--yes")
+    assert result.exit_code == 1
+    assert "--genotypes mut WT" in result.output and "Nothing was written" in result.output
     assert not db.tables.get("scrna_de_runs")
 
 
@@ -150,6 +164,57 @@ def test_a_reader_login_is_refused(db, h5ad, env):
     assert result.exit_code == 1 and "bloom_writer" in result.output
 
 
+def test_the_pipeline_login_is_refused(db, h5ad, env):
+    env["role"] = "bloom_workflows"
+    result = _genotype_load("7", h5ad, "--yes")
+    assert result.exit_code == 1 and "bloom_writer or bloom_admin" in result.output
+    assert not db.tables.get("scrna_de_runs")
+
+
+def test_a_declined_question_writes_nothing(db, h5ad, monkeypatch):
+    monkeypatch.setattr(de_module, "_interactive", lambda: True)
+    result = CliRunner().invoke(cli, ["scrna", "de", "load", "7", str(h5ad), "--key", "de_g",
+                                      "--genotypes", "mut", "WT"], input="n\n")
+    assert result.exit_code == 1 and "Nothing was written" in result.output
+    assert not db.tables.get("scrna_de_runs")
+
+
+def test_a_gene_the_dataset_doesnt_have_is_refused_before_any_run(db, h5ad):
+    db.tables["scrna_genes"] = [g for g in db.tables["scrna_genes"] if g["gene_name"] != "gene1"]
+    result = _genotype_load("7", h5ad, "--yes")
+    assert result.exit_code == 1 and "'gene1'" in result.output
+    assert not db.tables.get("scrna_de_runs")
+
+
+def test_a_refused_write_stops_the_load_and_says_so(db, h5ad):
+    db.fail(lambda op, table, payload: op == "insert" and table == "scrna_de_genes",
+            APIError({"message": "permission denied", "code": "42501"}))
+    result = _genotype_load("7", h5ad, "--yes")
+    assert result.exit_code == 1
+    assert "loading stopped" in result.output and "permission denied" in result.output
+
+
+def test_an_interrupted_load_is_waited_out_on_the_next_run(db, h5ad):
+    db.fail(lambda op, table, payload: op == "insert" and table == "scrna_de",
+            KeyboardInterrupt(), commit=True)
+    stopped = _genotype_load("7", h5ad, "--yes")
+    assert stopped.exit_code == 1 and "interrupted" in stopped.output
+    assert "wait about 6 minutes" in stopped.output
+    again = _genotype_load("7", h5ad, "--yes")
+    assert again.exit_code == 1 and "may still be finishing on the server" in again.output
+
+
+def test_a_half_written_run_is_finished_by_running_it_again(db, h5ad):
+    _genotype_load("7", h5ad, "--yes")
+    (run,) = db.tables["scrna_de_runs"]
+    db.tables["scrna_de_genes"] = db.tables["scrna_de_genes"][:1]
+    result = _genotype_load("7", h5ad, "--yes")
+    assert result.exit_code == 0, result.output
+    assert f"DE run {run['id']} was already started" in result.output
+    assert "anything it was missing has been added" in result.output
+    assert len(db.tables["scrna_de_runs"]) == 1 and len(db.tables["scrna_de_genes"]) == 2
+
+
 def test_without_a_terminal_it_needs_yes(db, h5ad):
     result = _genotype_load("7", h5ad)
     assert result.exit_code == 1 and "--yes" in result.output
@@ -163,6 +228,27 @@ def test_loading_it_again_writes_nothing_and_says_so(db, h5ad):
     assert result.exit_code == 0, result.output
     assert "already" in result.output
     assert {t: len(rows) for t, rows in db.tables.items()} == before
+
+
+def test_the_same_params_under_another_key_load_as_another_run(db, h5ad):
+    from anndata.io import write_elem
+
+    with h5py.File(h5ad, "a") as f:
+        write_elem(f["uns"], "de_g_copy", _block())
+    db.tables["scrna_datasets"][0]["source_checksum"] = _object.fingerprint_of(h5ad)
+    assert _genotype_load("7", h5ad, "--yes").exit_code == 0
+    result = _load("7", str(h5ad), "--key", "de_g_copy", "--genotypes", "mut", "WT", "--yes")
+    assert result.exit_code == 0, result.output
+    assert "already" not in result.output
+    assert len(db.tables["scrna_de_runs"]) == 2 and len(db.tables["scrna_de_genes"]) == 4
+
+
+def test_a_pending_write_is_waited_out_however_the_dataset_is_named(db, h5ad):
+    marker = _writer.Marker(_writer.marker_path(_object.staging_dir(), "MYB41"))
+    marker.record("inserting the DE run")
+    result = _genotype_load("7", h5ad, "--yes")
+    assert result.exit_code == 1 and "may still be finishing" in result.output
+    assert not db.tables.get("scrna_de_runs")
 
 
 def test_a_one_vs_rest_result_also_fills_the_cell_type_panel(db, h5ad):

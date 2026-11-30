@@ -160,9 +160,9 @@ def method_name(method: Any) -> str:
     return f"scanpy-{name}" if name in SCANPY_METHODS else name
 
 
-def genes_of(stored: dict, group: str) -> list[dict]:
+def genes_of(stored: dict, group: str, reference: str | None = None) -> list[dict]:
     """Every gene tested for `group`, as scrna_de_genes stores it; a gene without a p-value
-    wasn't tested and is left out."""
+    wasn't tested and is left out. Against a cluster, pct_2 is that cluster's share in pts."""
     names = stored["names"][group]
     pts, rest = stored.get("pts"), stored.get("pts_rest")
     rows = []
@@ -178,7 +178,7 @@ def genes_of(stored: dict, group: str) -> list[dict]:
             "pvalue": pvalue,
             "fdr": max(pvalue, fdr if fdr is not None else 1.0),
             "pct_1": _share(pts, raw, group),
-            "pct_2": _share(rest, raw, group),
+            "pct_2": _share(pts, raw, reference) if reference else _share(rest, raw, group),
         })
     return rows
 
@@ -324,5 +324,5 @@ def describe(result: Result) -> str:
     """One line for the summary shown before the question."""
     n = len(result.comparisons)
     untested = sum(1 for c in result.comparisons if not c.genes)
-    return (f"{n} cluster{'' if n == 1 else 's'} {result.shape} ({result.method}), "
+    return (f"{n} cluster{'' if n == 1 else 's'} {result.shape} ({visible(result.method)}), "
             f"{result.n_genes:,} gene results" + (f", {untested} not tested" if untested else ""))
