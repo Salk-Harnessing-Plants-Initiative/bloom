@@ -9,6 +9,7 @@ import pandas as pd
 from bloom_mcp.experiment_utils import detect_columns
 
 from .ports import (
+    AmbiguousSourceSelectionError,
     CleanedVersionRequiredError,
     ExperimentFrame,
     ExperimentNotFoundError,
@@ -16,6 +17,7 @@ from .ports import (
     ExperimentSummary,
     SourcePinningUnsupportedError,
 )
+from .trait_pivot import wide_at_age
 
 
 class FakeReader:
@@ -91,15 +93,17 @@ class FakeReader:
         require_clean: bool = False,
         source_id: Optional[int] = None,
         run_id: Optional[str] = None,
+        recipe_key: Optional[str] = None,
+        plant_age_days: Optional[int] = None,
     ) -> ExperimentFrame:
-        if source_id is not None or run_id is not None:
+        if source_id is not None or run_id is not None or recipe_key is not None:
             # FakeReader has no source-versioned substrate — reject outright
             # rather than silently ignoring the pin (#626). The message names
             # no internal adapter/class, mirroring list_experiment_sources's
             # own care not to leak backend implementation detail.
             raise SourcePinningUnsupportedError(
                 "This backend has no source-versioned raw data to pin "
-                "against; source_id/run_id pinning is not supported here."
+                "against; recipe_key/source_id/run_id pinning is not supported here."
             )
         key = (name, version)
         if key in self._fail_next:
@@ -123,11 +127,13 @@ class FakeReader:
                 raise ExperimentNotFoundError(
                     f"Version {version!r} not found for experiment {name!r}."
                 )
+            _refuse_age_on_cleaned(plant_age_days, f"{version}_cleaned", name)
             return _frame(cleaned, f"{version}_cleaned")
 
         if version == "latest":
             latest = self._latest.get(name)
             if latest is not None:
+                _refuse_age_on_cleaned(plant_age_days, f"{latest}_cleaned", name)
                 return _frame(self._cleaned[name][latest], f"{latest}_cleaned")
 
         if require_clean:
@@ -138,7 +144,13 @@ class FakeReader:
         raw = self._raw.get(name)
         if raw is None:
             raise ExperimentNotFoundError(f"Experiment {name!r} not found.")
-        return _frame(raw, "raw")
+        detected = detect_columns(raw)
+        plant_col = (
+            "plant_id" if "plant_id" in raw.columns else detected["sample_id_col"]
+        )
+        return _frame(
+            wide_at_age(raw, plant_age_days, name, plant_col=plant_col), "raw"
+        )
 
     def list_experiments(self) -> list[ExperimentSummary]:
         summaries: list[ExperimentSummary] = []
@@ -157,6 +169,18 @@ class FakeReader:
                 )
             )
         return summaries
+
+
+def _refuse_age_on_cleaned(
+    plant_age_days: Optional[int], label: str, name: str
+) -> None:
+    """An age applies to the raw tier only; refuse it on a cleaned version, as
+    SupabaseReader does."""
+    if plant_age_days is not None:
+        raise AmbiguousSourceSelectionError(
+            f"plant_age_days cannot be honored: a cleaned version ({label}) "
+            f"resolved for {name!r}; pass version='raw' instead."
+        )
 
 
 def _stem(name: str) -> str:

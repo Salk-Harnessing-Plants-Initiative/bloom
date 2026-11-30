@@ -1121,12 +1121,11 @@ def test_explicit_source_pin_changes_which_source_is_inspected(multi_source_port
     assert result_10.source_note is None
 
 
-def test_multi_source_experiment_with_no_pin_gets_an_advisory_note(multi_source_ports):
+def test_unpinned_read_names_the_recipe_in_the_note(multi_source_ports):
     result = _run()
     assert result.source_note is not None
-    assert "2 sources" in result.source_note
-    assert "core_list_experiment_sources" in result.source_note
-    assert "10" in result.source_note  # the resolved (max) source_id
+    assert "Recipe legacy:10" in result.source_note
+    assert "core_list_experiment_recipes" in result.source_note
 
 
 def test_pinned_source_is_traceable_from_the_committed_runs_provenance(
@@ -1279,16 +1278,16 @@ def test_closes_figures_while_holding_the_figure_registry_lock(
     # call_with_figure_cleanup's own (legitimately locked) ones — so all(held) would
     # pass WITHOUT the fix.
     # Both sites must have produced figures, or the site that did not is unexercised.
-    assert per_site.get("eda"), (
-        "create_trait_eda_plots produced nothing (site 1 vacuous)"
-    )
-    assert per_site.get("summary"), (
-        "create_exploratory_summary_plots produced nothing (site 2 vacuous)"
-    )
+    assert per_site.get(
+        "eda"
+    ), "create_trait_eda_plots produced nothing (site 1 vacuous)"
+    assert per_site.get(
+        "summary"
+    ), "create_exploratory_summary_plots produced nothing (site 2 vacuous)"
     closed = {id(f) for f, _held in records}
-    assert {id(f) for f in produced.values()} <= closed, (
-        "a site under test never closed the delegate's own figures"
-    )
+    assert {
+        id(f) for f in produced.values()
+    } <= closed, "a site under test never closed the delegate's own figures"
     assert not _plots.FIGURE_REGISTRY_LOCK.locked(), "the lock was not released"
 
 

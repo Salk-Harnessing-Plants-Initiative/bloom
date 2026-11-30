@@ -79,6 +79,7 @@ from bloom_mcp.data_access import (
     ExperimentReadError,
 )
 from bloom_mcp.result_store import CommitFailedError, ManifestReadError
+from bloom_mcp.data_access.recipe_notes import analysis_notes
 from bloom_mcp.tools import _ports
 from bloom_mcp.tools._plots import close_figures, generate_figures, validate_plot_keys
 from bloom_mcp.tools._qc_shared import _finite_or_none, _validate_trait_subset
@@ -246,6 +247,11 @@ class ClusteringResult(BaseModel):
     manifest_path: str
     outputs: dict[str, str]
     output_links: dict[str, OutputLink] = Field(default_factory=dict)
+    data_notes: list[str] = Field(
+        default_factory=list,
+        description="Remarks about the input data: a warning when it spans more "
+        "than one plant age, or a cleaned version made before recipe-based loads.",
+    )
 
 
 def _reject_wrong_method_controls(params: ClusteringParams) -> None:
@@ -670,6 +676,7 @@ def clustering(
                 user_label=params.user_label,
                 source_csv=source_snapshot,
                 source=frame.resolved_source,
+                recipe=frame.recipe,
             )
             _labels_frame(result, frame).to_csv(
                 run.staging_dir / _LABELS_NAME, index=False
@@ -690,6 +697,7 @@ def clustering(
     return ClusteringResult(
         experiment=params.experiment,
         source=frame.source,
+        data_notes=analysis_notes(frame, warn_mixed_ages=True),
         method=params.method,
         n_samples=len(selected),
         n_features=len(result.feature_names),

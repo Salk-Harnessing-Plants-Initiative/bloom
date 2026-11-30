@@ -32,12 +32,9 @@ def _raw() -> pd.DataFrame:
 
 @pytest.fixture
 def multi_source_ports(make_multi_source_fake_reader):
-    # resolve_when_unpinned=False: this fixture's whole point is proving an
-    # UNPINNED call leaves the cleaned-version resolution alone (resolves
-    # "v1_cleaned", never touching a source) -- the opposite of qc_clean/
-    # qc_inspect's fixtures, which need an unpinned call to resolve "latest"
-    # so their source_note advisory can populate.
-    reader = make_multi_source_fake_reader([9, 10], resolve_when_unpinned=False)
+    # An UNPINNED call leaves the cleaned-version resolution alone (resolves
+    # "v1_cleaned", never touching a source).
+    reader = make_multi_source_fake_reader([9, 10])
     reader.add_experiment(_EXPERIMENT, _raw())
     # A committed cleaned version exists — the case that would spuriously
     # raise AmbiguousSourceSelectionError without the raw-tier forcing.

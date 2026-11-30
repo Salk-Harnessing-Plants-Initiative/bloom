@@ -104,6 +104,7 @@ from bloom_mcp.data_access import (
     ExperimentReadError,
 )
 from bloom_mcp.result_store import CommitFailedError, ManifestReadError
+from bloom_mcp.data_access.recipe_notes import analysis_notes
 from bloom_mcp.tools import _ports
 from bloom_mcp.tools._consumer_utils import snapshot_frame
 from bloom_mcp.tools._qc_shared import _validate_experiment_name, _validate_trait_subset
@@ -615,4 +616,14 @@ def cross_experiment_correlations(
         manifest_path=stored.manifest_path,
         outputs=dict(stored.output_keys),
         output_links=stored.output_links,
+        # Two inputs, so each note names its experiment; provenance keeps both
+        # versions in based_on_version rather than one recipe.
+        data_notes=[
+            f"{name}: {note}"
+            for name, frame in (
+                (params.experiment_1, frame1),
+                (params.experiment_2, frame2),
+            )
+            for note in analysis_notes(frame, warn_mixed_ages=True)
+        ],
     )
