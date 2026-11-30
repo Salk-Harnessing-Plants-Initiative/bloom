@@ -4,7 +4,7 @@ A recipe is the pipeline, model and code that computed a scan's traits. Raw read
 one recipe at a time (bloom#936); this lists them so a caller can pin one.
 """
 
-from bloom_mcp.data_access import ExperimentReadError
+from bloom_mcp.data_access import ExperimentReadError, RecipeSelectable
 from bloom_mcp.tools import _ports
 
 
@@ -18,7 +18,7 @@ def list_experiment_recipes(experiment: str) -> str:
         experiment: experiment identifier from list_available_experiments
     """
     reader = _ports.reader()
-    if not hasattr(reader, "list_recipes"):
+    if not isinstance(reader, RecipeSelectable):
         return (
             "Recipe selection is not applicable for the active backend — this "
             "deployment has no recipe-tracked raw data."

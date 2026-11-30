@@ -466,3 +466,32 @@ def test_load_summary_states_what_was_left_out_and_why(supabase_ports):
     assert "Recipe pipe-A (pipeline): 4 scans." in summary
     assert "Left out: 1 other recipe, 1 legacy only, 1 no traits." in summary
     assert "Other recipes: pipe-B (1 scans), unattributed (1 scans)." in summary
+
+
+@pytest.mark.parametrize(
+    "key, ok",
+    [
+        ("a" * 64, True),
+        ("legacy:5", True),
+        ("unattributed", True),
+        ("A" * 64, False),
+        ("legacy:x", False),
+        ("x" * 500, False),
+        ("pipe-A; drop", False),
+    ],
+)
+def test_recipe_key_format_is_checked_at_input(key, ok):
+    from pydantic import ValidationError
+
+    if ok:
+        QCCleanParams(experiment=_EXP, recipe_key=key)
+    else:
+        with pytest.raises(ValidationError):
+            QCCleanParams(experiment=_EXP, recipe_key=key)
+
+
+def test_negative_plant_age_is_refused_at_input():
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        QCCleanParams(experiment=_EXP, plant_age_days=-1)

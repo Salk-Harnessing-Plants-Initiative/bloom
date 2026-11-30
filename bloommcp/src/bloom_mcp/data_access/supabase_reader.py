@@ -32,6 +32,8 @@ from bloom_mcp import experiment_utils as _eu
 from bloom_mcp import supabase_client as _sc
 from bloom_mcp.experiment_utils import detect_columns
 
+from .cleaned_recipe import cleaned_recipe
+from .experiment_listing import TABLE_CYL_EXPERIMENTS, list_cyl_experiments
 from .ports import (
     AmbiguousRunIdError,
     AmbiguousSourceSelectionError,
@@ -43,13 +45,11 @@ from .ports import (
     ExperimentTooLargeError,
     PlantAgeNotFoundError,
     RecipeFrame,
+    RecipeSummary,
     SourceInfo,
     SourcePinNotFoundError,
 )
-from .cleaned_recipe import cleaned_recipe
-from .experiment_listing import TABLE_CYL_EXPERIMENTS, list_cyl_experiments
 from .recipe_resolution import (
-    RecipeSummary,
     choose_recipe,
     experiment_scans,
     scans_at_age,
@@ -154,6 +154,10 @@ class SupabaseReader:
 
         experiment_id = _parse_experiment_id(name)
         scans = experiment_scans(experiment_id)
+        # No scans: tell a missing experiment apart from an empty one before any
+        # pin or age error can name it ("Recipes: none", "none recorded").
+        if scans.empty and not self._experiment_exists(experiment_id):
+            raise ExperimentNotFoundError(f"Experiment {name!r} could not be resolved.")
         if source_id is not None or run_id is not None:
             return self._load_pinned(
                 name,
@@ -172,11 +176,7 @@ class SupabaseReader:
             recipe_key=recipe_key,
             plant_age_days=plant_age_days,
         )
-        if choice is None:
-            if not self._experiment_exists(experiment_id):
-                raise ExperimentNotFoundError(
-                    f"Experiment {name!r} could not be resolved."
-                )
+        if choice is None:  # the experiment exists but has no traits
             return combine([], name, source=None, recipe=None)
         batches = _read_batches(
             name,
