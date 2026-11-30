@@ -29,6 +29,7 @@ from ._artifacts import (
 )
 from ._locks import KeyedLock
 from .ports import (
+    provenance_with_source,
     CommitFailedError,
     CorruptRunLinksError,
     ManifestReadError,
@@ -42,7 +43,7 @@ logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from bloom_mcp.contract.provenance import Provenance
-    from bloom_mcp.data_access import SourceInfo
+    from bloom_mcp.data_access import RecipeFrame, SourceInfo
 
 # Bounded attempts to allocate a free version_id before giving up, mirroring
 # SupabaseResultStore.commit's pre-record collision check. Same value, an
@@ -144,15 +145,10 @@ class FakeResultStore:
         user_label: Optional[str] = None,
         source_csv: Optional[Path] = None,
         source: Optional["SourceInfo"] = None,
+        recipe: Optional["RecipeFrame"] = None,
     ) -> RunHandle:
         self._maybe_fail_read(experiment, tool_class)
-        if source is not None:
-            provenance = provenance.model_copy(
-                update={
-                    "source_id": source.source_id,
-                    "source_name": source.source_name,
-                }
-            )
+        provenance = provenance_with_source(provenance, source, recipe)
         key = (experiment, tool_class)
         existing = self._runs.get(key, [])
         # Provisional: `commit` re-derives `taken` fresh and reallocates on

@@ -347,7 +347,7 @@ def test_supabase_reader_no_longer_satisfies_raw_sourced(
     assert not isinstance(SupabaseReader(), RawSourced)
 
 
-def test_resolved_source_set_for_raw_read_pinned_or_not(
+def test_resolved_source_set_only_for_a_source_pin(
     fake_supabase_storage, fake_supabase_db
 ):
     """PR #557 review: `frame.resolved_source` is the value a caller should
@@ -356,8 +356,10 @@ def test_resolved_source_set_for_raw_read_pinned_or_not(
     experiment_id = _seed_two_plant_experiment(fake_supabase_db)
     reader = SupabaseReader()
 
+    # An unpinned read is a recipe read (bloom#936): no single source.
     unpinned = reader.load_experiment(str(experiment_id))
-    assert unpinned.resolved_source.source_id == 9
+    assert unpinned.resolved_source is None
+    assert unpinned.recipe.recipe_key == "legacy:9"
 
     pinned = reader.load_experiment(str(experiment_id), source_id=9)
     assert pinned.resolved_source.source_id == 9
@@ -383,29 +385,25 @@ def test_resolved_source_is_none_for_cleaned_tier_read(
     frame = SupabaseReader().load_experiment(str(experiment_id))
     assert frame.source.endswith("_cleaned")
     assert frame.resolved_source is None
-    assert frame.available_source_count is None
+    # Made without a recipe recorded: flagged for a re-run.
+    assert frame.recipe is None
+    assert any("before recipe-based loads" in n for n in frame.notes)
 
 
-def test_available_source_count_reflects_the_real_multi_source_read(
+def test_unpinned_read_of_equal_recipes_takes_the_newest(
     fake_supabase_storage, fake_supabase_db, seed_multi_source_experiment
 ):
-    """PR #644 review: every prior multi-source test went through the hand-rolled
-    _MultiSourceFakeReader double, which reimplements the resolution logic rather
-    than exercising the real adapter -- design.md's own Decision 5 says multi-source
-    *data* tests should use the monkeypatched-SupabaseReader boundary instead. This
-    is that direct coverage: the real SupabaseReader.load_experiment, against a real
-    (fake-DB-backed) list_experiment_trait_sources RPC, actually populates
-    available_source_count -- and does so from a SINGLE list_sources-backing RPC
-    call, proving the no-redundant-round-trip claim against the real adapter too,
-    not just the test double that stands in for it elsewhere."""
+    """Three legacy sources, one scan each: a tie on scans, so the newest recipe
+    is used, and the other two are named."""
     experiment_id = seed_multi_source_experiment(fake_supabase_db, 42, [9, 10, 11])
     reader = SupabaseReader()
 
     frame = reader.load_experiment(str(experiment_id))
 
-    assert frame.available_source_count == 3
-    assert frame.resolved_source.source_id == 11  # unpinned resolves the max id
-    assert fake_supabase_db.rpc_calls.count("list_experiment_trait_sources") == 1
+    assert frame.recipe.recipe_key == "legacy:11"
+    assert len(frame.df) == 1
+    assert {k for k, _ in frame.recipe.other_recipes} == {"legacy:9", "legacy:10"}
+    assert fake_supabase_db.rpc_calls.count("list_experiment_trait_sources") == 0
 
 
 def test_resolved_source_reflects_load_time_not_a_later_resolution(
@@ -419,7 +417,7 @@ def test_resolved_source_reflects_load_time_not_a_later_resolution(
     reader = SupabaseReader()
 
     frame = reader.load_experiment(str(experiment_id))
-    assert frame.resolved_source.source_id == 9
+    assert frame.recipe.recipe_key == "legacy:9"
 
     # A newer source lands after the frame was loaded (e.g. a reprocessing
     # run completing between this tool's load and its eventual commit).
@@ -430,7 +428,7 @@ def test_resolved_source_reflects_load_time_not_a_later_resolution(
     assert reader.resolve_source(str(experiment_id)).source_id == 10
     # The already-loaded frame is unaffected — it still reports what it
     # actually read, not "whatever is latest now".
-    assert frame.resolved_source.source_id == 9
+    assert frame.recipe.recipe_key == "legacy:9"
 
 
 def test_multiple_scans_per_plant_raises_structured_error(
@@ -596,9 +594,9 @@ def test_unpinned_read_never_mixes_two_genuinely_distinct_sources(
         ],
     )
     frame = SupabaseReader().load_experiment(str(experiment_id))
-    # Unpinned resolves to the experiment-wide max source_id (2) -- source 1's
+    # Two one-scan recipes tie: the newest (legacy:2) is used -- source 1's
     # value must not appear, and no aggregation/blend of the two is acceptable.
-    assert frame.resolved_source.source_id == 2
+    assert frame.recipe.recipe_key == "legacy:2"
     assert frame.df["root_length"].iloc[0] == 99.0
 
 

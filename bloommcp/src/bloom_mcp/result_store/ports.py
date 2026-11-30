@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any, Optional, Protocol, runtime_checkable
 if TYPE_CHECKING:  # avoid an import cycle; only used for typing
     from bloom_mcp.contract.models import OutputLink
     from bloom_mcp.contract.provenance import Provenance
-    from bloom_mcp.data_access import SourceInfo
+    from bloom_mcp.data_access import RecipeFrame, SourceInfo
     from bloom_mcp.manifest.schema import VersionEntry
 
 
@@ -205,6 +205,7 @@ class ResultStore(Protocol):
         user_label: Optional[str] = None,
         source_csv: Optional[Path] = None,
         source: Optional["SourceInfo"] = None,
+        recipe: Optional["RecipeFrame"] = None,
     ) -> RunHandle:
         """Allocate a version + staging dir for a new run on ``experiment``.
 
@@ -213,6 +214,8 @@ class ResultStore(Protocol):
         ``bloom_mcp.data_access.SourceSelectable``); it is merged into the
         stored provenance so it survives to the committed ``VersionEntry``
         without the caller building a modified ``Provenance`` itself.
+        ``recipe``, when given, does the same for the frame's recipe and plant
+        ages (see :func:`recipe_provenance`).
         """
         ...
 
@@ -281,3 +284,22 @@ class ResultStore(Protocol):
         that pair — it cannot be scoped to one ``run_ref`` at all).
         """
         ...
+
+
+def provenance_with_source(
+    provenance: "Provenance",
+    source: Optional["SourceInfo"],
+    recipe: Optional["RecipeFrame"],
+) -> "Provenance":
+    """``provenance`` with the read's source and recipe fields merged in."""
+    update: dict[str, Any] = {}
+    if source is not None:
+        update["source_id"] = source.source_id
+        update["source_name"] = source.source_name
+    if recipe is not None:
+        update["recipe_key"] = recipe.recipe_key
+        update["plant_age_days"] = recipe.plant_age_days
+        update["plant_ages"] = list(recipe.plant_ages) or None
+        update["n_scans"] = recipe.n_scans
+        update["excluded_scans"] = dict(recipe.excluded) or None
+    return provenance.model_copy(update=update) if update else provenance

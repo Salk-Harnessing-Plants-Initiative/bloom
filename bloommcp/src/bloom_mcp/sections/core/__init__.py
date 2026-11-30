@@ -28,6 +28,7 @@ from . import (
     get_download_links,
     list_available_experiments,
     list_existing_analyses,
+    list_experiment_recipes,
     list_experiment_sources,
     load_experiment_data,
 )
@@ -42,4 +43,5 @@ register(
     list_existing_analyses.list_existing_analyses,
     get_download_links.get_download_links,
     list_experiment_sources.list_experiment_sources,
+    list_experiment_recipes.list_experiment_recipes,
 )

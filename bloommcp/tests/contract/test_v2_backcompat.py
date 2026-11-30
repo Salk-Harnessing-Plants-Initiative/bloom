@@ -126,4 +126,4 @@ def test_recorded_v4_manifest_reads_under_v5():
 def test_newer_schema_version_is_rejected():
     """The version guard rejects a manifest newer than this code understands."""
     with pytest.raises(ManifestSchemaError):
-        validate_schema({"manifest_schema_version": 6})
+        validate_schema({"manifest_schema_version": 7})
