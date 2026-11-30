@@ -20,6 +20,7 @@ from .ports import (
     PlantAgeNotFoundError,
     RecipeFrame,
     RecipeNotFoundError,
+    RecipeSummary,
 )
 from .trait_pivot import check_plant_ages, plant_ages
 
@@ -31,18 +32,6 @@ _INCLUDED = "included"
 EXCLUDED_REASONS = ("other_recipe", "legacy_only", "no_traits", "other_age")
 
 Rpc = Callable[[str, dict], list[dict]]
-
-
-@dataclass(frozen=True)
-class RecipeSummary:
-    """One recipe of an experiment, for choosing between them."""
-
-    recipe_key: str
-    recipe_kind: Optional[str]
-    n_scans: int
-    newest_source_id: Optional[int]
-    ages: tuple[tuple[Optional[int], int], ...]
-    is_default: bool
 
 
 @dataclass(frozen=True)

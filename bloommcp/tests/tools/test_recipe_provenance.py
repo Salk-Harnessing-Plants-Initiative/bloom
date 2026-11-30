@@ -148,7 +148,7 @@ def test_load_summary_and_recipe_listing(supabase_ports):
 
     listing = list_experiment_recipes(_EXP)
     assert "recipe_key=pipe-A (pipeline): 8 scans" in listing
-    assert "used when no recipe_key is given" in listing
+    assert "used when neither recipe_key nor plant_age_days is given" in listing
     assert "14 days: 4, 21 days: 4" in listing
 
 
@@ -423,8 +423,8 @@ def test_recipe_listing_marks_only_the_larger_recipe(supabase_ports):
     lines = list_experiment_recipes(_EXP).splitlines()
     legacy = next(i for i, ln in enumerate(lines) if "recipe_key=legacy:5" in ln)
     pipe = next(i for i, ln in enumerate(lines) if "recipe_key=pipe-B" in ln)
-    assert "used when no recipe_key is given" in lines[legacy]
-    assert "used when no recipe_key is given" not in lines[pipe]
+    assert "used when neither recipe_key nor plant_age_days" in lines[legacy]
+    assert "used when neither" not in lines[pipe]
     assert "14 days: 2, 21 days: 2" in lines[legacy + 1]
     assert "21 days: 2" in lines[pipe + 1]
 
@@ -466,3 +466,43 @@ def test_load_summary_states_what_was_left_out_and_why(supabase_ports):
     assert "Recipe pipe-A (pipeline): 4 scans." in summary
     assert "Left out: 1 other recipe, 1 legacy only, 1 no traits." in summary
     assert "Other recipes: pipe-B (1 scans), unattributed (1 scans)." in summary
+
+
+@pytest.mark.parametrize(
+    "key, ok",
+    [
+        ("a" * 64, True),
+        ("legacy:5", True),
+        ("unattributed", True),
+        ("A" * 64, False),
+        ("legacy:x", False),
+        ("x" * 500, False),
+        ("pipe-A; drop", False),
+    ],
+)
+def test_recipe_key_format_is_checked_at_input(key, ok):
+    from pydantic import ValidationError
+
+    if ok:
+        QCCleanParams(experiment=_EXP, recipe_key=key)
+    else:
+        with pytest.raises(ValidationError):
+            QCCleanParams(experiment=_EXP, recipe_key=key)
+
+
+def test_negative_plant_age_is_refused_at_input():
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        QCCleanParams(experiment=_EXP, plant_age_days=-1)
+
+
+def test_recipe_listing_says_not_found_for_a_missing_experiment(supabase_ports):
+    out = list_experiment_recipes("999999")
+    assert "could not be resolved" in out
+    assert "no trait data" not in out
+
+
+def test_recipe_listing_says_no_trait_data_for_an_empty_experiment(supabase_ports):
+    supabase_ports.seed_experiment(int(_EXP), "empty")
+    assert "has no trait data on record" in list_experiment_recipes(_EXP)

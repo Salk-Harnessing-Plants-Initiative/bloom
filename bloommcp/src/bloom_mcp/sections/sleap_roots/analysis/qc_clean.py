@@ -69,14 +69,14 @@ from typing import Optional
 
 from pydantic import BaseModel, Field
 from sleap_roots_analyze import clean_traits_for_analysis
+from sleap_roots_analyze.data_utils import convert_to_json_serializable
 
 from bloom_mcp.contract import BloomMCPError, OutputLink, Provenance, as_mcp_tool
 from bloom_mcp.data_access import ExperimentReadError
 from bloom_mcp.data_access.columns import resolve_columns, run_input_validation
-from sleap_roots_analyze.data_utils import convert_to_json_serializable
+from bloom_mcp.data_access.recipe_notes import load_note
 from bloom_mcp.experiment_utils import CLEANED_CSV_NAME, QC_TOOL_CLASS
 from bloom_mcp.result_store import CommitFailedError, ManifestReadError
-from bloom_mcp.data_access.recipe_notes import load_note
 from bloom_mcp.tools import _ports
 from bloom_mcp.tools._inline_input import compute_input_sha256, parse_inline_csv_frame
 from bloom_mcp.tools._qc_shared import (
@@ -86,6 +86,7 @@ from bloom_mcp.tools._qc_shared import (
     _CANONICAL_MIN_SAMPLES_PER_TRAIT,
     _validate_trait_subset,
 )
+from bloom_mcp.tools._raw_read_fields import plant_age_days_field, recipe_key_field
 
 # Placeholder used in error messages on the csv_content path, where there is no
 # experiment name to interpolate (see QC Clean Enforces Mutually Exclusive Input
@@ -190,28 +191,20 @@ class QCCleanParams(BaseModel):
     )
     source_id: Optional[int] = Field(
         default=None,
-        description="Pin cleaning to a specific raw DB source (see "
-        "core_list_experiment_sources). Omit to use the latest source, same as "
-        "today. Mutually exclusive with run_id. Not applicable to csv_content.",
+        description="Pin cleaning to one raw DB source (see "
+        "core_list_experiment_sources). Omit to load by recipe (recipe_key). "
+        "Mutually exclusive with run_id and recipe_key. Not applicable to "
+        "csv_content.",
     )
     run_id: Optional[str] = Field(
         default=None,
-        description="Pin cleaning to a specific raw DB source by its pipeline "
-        "run id (see core_list_experiment_sources). Omit to use the latest "
-        "source, same as today. Mutually exclusive with source_id. Not "
+        description="Pin cleaning to one raw DB source by its pipeline run id "
+        "(see core_list_experiment_sources). Omit to load by recipe "
+        "(recipe_key). Mutually exclusive with source_id and recipe_key. Not "
         "applicable to csv_content.",
     )
-    recipe_key: Optional[str] = Field(
-        default=None,
-        description="Use the scans computed with this trait recipe (see "
-        "core_list_experiment_recipes). Omit to use the recipe covering the "
-        "most scans. Mutually exclusive with source_id and run_id.",
-    )
-    plant_age_days: Optional[int] = Field(
-        default=None,
-        description="Use only scans at this plant age. Needed when plants were "
-        "scanned at more than one age.",
-    )
+    recipe_key: Optional[str] = recipe_key_field(with_source_pins=True)
+    plant_age_days: Optional[int] = plant_age_days_field()
 
     # NOTE: the exactly-one-of-experiment/csv_content rule is enforced in the tool
     # body (qc_clean's first lines), not here as a @model_validator. A validator's

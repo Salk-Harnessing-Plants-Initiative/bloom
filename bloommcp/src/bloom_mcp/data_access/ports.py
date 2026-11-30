@@ -264,6 +264,35 @@ class SourceInfo:
     pipeline_run_id: Optional[str]
 
 
+@dataclass(frozen=True)
+class RecipeSummary:
+    """One trait recipe of an experiment, for choosing between them.
+
+    ``ages`` is ``(plant_age_days, n_scans)`` pairs (age None = not recorded);
+    ``is_default`` marks the recipe an unpinned, age-less read uses.
+    """
+
+    recipe_key: str
+    recipe_kind: Optional[str]
+    n_scans: int
+    newest_source_id: Optional[int]
+    ages: tuple[tuple[Optional[int], int], ...]
+    is_default: bool
+
+
+@runtime_checkable
+class RecipeSelectable(Protocol):
+    """Optional adapter capability: list the trait recipes behind a raw read.
+
+    Implemented by :class:`SupabaseReader`; ``FakeReader`` and ``LocalReader``
+    have no recipes. Callers gate on ``isinstance(reader, RecipeSelectable)``.
+    """
+
+    def list_recipes(self, name: str) -> list[RecipeSummary]:
+        """Each recipe of ``name`` with its scan count and plant ages."""
+        ...
+
+
 @runtime_checkable
 class SourceSelectable(Protocol):
     """Optional adapter capability: explicit source/run pinning for a raw read.
