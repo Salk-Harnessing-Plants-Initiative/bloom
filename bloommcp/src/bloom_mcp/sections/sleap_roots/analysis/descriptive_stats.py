@@ -79,6 +79,7 @@ from sleap_roots_analyze import calculate_trait_statistics
 from bloom_mcp.contract import BloomMCPError, Provenance, RunLinks, as_mcp_tool
 from bloom_mcp.data_access import CleanedVersionRequiredError, ExperimentReadError
 from bloom_mcp.result_store import CommitFailedError, ManifestReadError
+from bloom_mcp.data_access.recipe_notes import analysis_notes
 from bloom_mcp.tools import _ports
 from bloom_mcp.tools._consumer_utils import snapshot_frame
 from bloom_mcp.tools._qc_shared import _finite_or_none, _validate_trait_subset
@@ -320,6 +321,7 @@ def descriptive_stats(
             user_label=params.user_label,
             source_csv=source_snapshot,
             source=frame.resolved_source,
+            recipe=frame.recipe,
         )
         stats_df.to_csv(run.staging_dir / _STATS_CSV_NAME, index=False)
         stored = store.commit(run, {_STATS_CSV_NAME: _STATS_CSV_NAME})
@@ -327,6 +329,7 @@ def descriptive_stats(
     return DescriptiveStatsResult(
         experiment=params.experiment,
         source=frame.source,
+        data_notes=analysis_notes(frame, warn_mixed_ages=False),
         n_samples=len(frame.df),
         n_traits_requested=len(trait_cols),
         n_traits_reported=n_traits_reported,

@@ -33,21 +33,21 @@ ports against a raw experiment already resolvable from Postgres:
   * ``qc_clean(experiment=BLOOM_SMOKE_EXPERIMENT_ID, max_nans_per_trait=0.1)`` commits a
     versioned ``qc`` run whose committed outputs include ``_cleaned.csv`` and
     ``cleanup_log.json``;
-  * that run's manifest is schema v5 and every recorded ``output_sha256`` matches the bytes
+  * that run's manifest is schema v6 and every recorded ``output_sha256`` matches the bytes
     actually stored for **both** artifacts;
   * a fresh ``SupabaseReader().load_experiment(BLOOM_SMOKE_EXPERIMENT_ID, require_clean=True)``
     then resolves the committed **cleaned** version (source ``v<N>_cleaned``, not ``raw``) and
     that frame has zero NaN cells in its trait columns — the qc_clean → pca_analysis contract.
 
 A ``remove_outliers`` leg (#378) trims the cleaned version through the same real ports. This
-is also where the smoke's generic v5-provenance + version-advance guarantee (originally
+is also where the smoke's generic v6-provenance + version-advance guarantee (originally
 proven on a now-retired ``run_clustering_workflow`` leg — devendor-bloommcp-analysis C11.8
 repointed it here, since ``remove_outliers`` is the surviving seed-bearing consumer) lives:
 
   * ``remove_outliers(experiment="turface_raw.csv", method="isolation_forest", seed=42)``
     commits a versioned ``qc`` run (same class — its trimmed ``_cleaned.csv`` becomes the
     newest cleaned version) whose outputs include ``_cleaned.csv`` and ``outlier_report.json``,
-    with a schema-v5 manifest recording the resolved ``seed``, ``tool == "remove_outliers"``
+    with a schema-v6 manifest recording the resolved ``seed``, ``tool == "remove_outliers"``
     (the composition anchor), and matching ``output_sha256`` for both artifacts.
     **method=isolation_forest, not mahalanobis (#419):** this leg exercises *persistence
     mechanics* (versioning, provenance, require_clean composition), none of which are
@@ -59,7 +59,7 @@ repointed it here, since ``remove_outliers`` is the surviving seed-bearing consu
     confirmed *not* to be, so isolation_forest sidesteps that uncertainty entirely rather than
     risking this leg (and the ~7 checks gated on it) going red on a live-data fit this script
     cannot control for;
-  * the same manifest is also asserted against the generic v5-provenance contract: schema v5,
+  * the same manifest is also asserted against the generic v6-provenance contract: schema v6,
     non-null real ``seed`` (== 42), ``agent`` == ``bloom_agent``, populated ``environment``, and
     matching ``output_sha256`` / ``output_keys`` maps;
   * a fresh ``require_clean=True`` read then resolves the **trimmed** version (``v<N>_cleaned``)
@@ -78,7 +78,7 @@ same real ports:
   * ``clustering(experiment="turface_raw.csv", method="kmeans", seed=42)`` resolves the latest
     cleaned version via ``require_clean=True`` (the trim if the leg above ran, else the qc_clean
     clean) and commits a versioned ``clustering`` run whose outputs are ``labels.csv`` +
-    ``cluster_result.json``, with a schema-v5 manifest recording the resolved ``seed``,
+    ``cluster_result.json``, with a schema-v6 manifest recording the resolved ``seed``,
     ``tool == "clustering"``, and matching ``output_sha256`` for both artifacts — the
     qc_clean → … → clustering(require_clean=True) composition, in parallel with pca_analysis.
 
@@ -86,7 +86,7 @@ A fourth, **hierarchical clustering** leg (#422) validates the deterministic arm
 
   * ``clustering(experiment="turface_raw.csv", method="hierarchical")`` resolves the latest
     cleaned version via ``require_clean=True`` and commits a versioned ``clustering`` run whose
-    outputs are ``labels.csv`` + ``cluster_result.json``, with a schema-v5 manifest recording
+    outputs are ``labels.csv`` + ``cluster_result.json``, with a schema-v6 manifest recording
     ``seed=None`` (hierarchical is deterministic — no RNG), ``tool == "clustering"``, and
     matching ``output_sha256`` for both artifacts.
 
@@ -95,7 +95,7 @@ A fifth, **``descriptive_stats``** leg (#488) *consumes* the same latest cleaned
   * ``descriptive_stats(experiment="turface_raw.csv")`` resolves the latest cleaned version via
     ``require_clean=True`` and commits a versioned ``stats`` run (a new tool class — its output
     does not compose as another tool's input) whose outputs include ``stats.csv``, with a
-    schema-v5 manifest recording ``seed=None`` (deterministic — no RNG), ``tool ==
+    schema-v6 manifest recording ``seed=None`` (deterministic — no RNG), ``tool ==
     "descriptive_stats"``, and matching ``output_sha256``. Asserted **structurally** (one row per
     reported trait, ``n_failed == 0``) rather than against the unit golden's exact numeric values
     — the smoke's cleaned input uses the ``qc_clean`` leg's own threshold, which may differ from
@@ -105,7 +105,7 @@ A sixth, **``heritability_analysis``** leg (#462) *consumes* the same latest cle
 
   * ``heritability_analysis(experiment="turface_raw.csv")`` resolves the latest cleaned version
     via ``require_clean=True`` and commits a versioned ``heritability`` run whose outputs are
-    ``heritability.csv`` + ``heritability_result.json``, with a schema-v5 manifest recording
+    ``heritability.csv`` + ``heritability_result.json``, with a schema-v6 manifest recording
     ``seed=None`` (the delegate has no RNG), ``tool == "heritability_analysis"``, and matching
     ``output_sha256`` for both artifacts. Asserted **structurally** — the counts reconcile
     (``requested == reported + failed``) and no trait was routed out for a non-finite or missing
@@ -137,7 +137,7 @@ from pathlib import Path
 from typing import Callable, NamedTuple, Optional
 
 # --- constants ----------------------------------------------------------------
-# EXPECTED_SEED backs provenance_checks(), the generic v5-provenance assertion
+# EXPECTED_SEED backs provenance_checks(), the generic v6-provenance assertion
 # (schema/seed/agent/environment/output-keys) originally proven on the retired
 # legacy run_clustering_workflow leg; C11.8 (devendor-bloommcp-analysis) moved
 # that assertion onto the remove_outliers leg, which also resolves a fixed seed
@@ -226,7 +226,7 @@ def summarize(checks: list[Check]) -> tuple[str, int]:
         return "\n".join(lines), 1
     lines.append(
         "SMOKE PASSED ✅ — the qc_clean cleaned run, remove_outliers trimmed run "
-        "(incl. the generic v5-provenance + version-advance guarantee), AND the granular "
+        "(incl. the generic v6-provenance + version-advance guarantee), AND the granular "
         "clustering(kmeans), clustering(hierarchical), descriptive_stats, and "
         "heritability_analysis consumers all persist full provenance through the real "
         "ports; the qc_clean → remove_outliers → "
@@ -245,11 +245,11 @@ def provenance_checks(
     output_keys: dict,
     output_sha256: dict,
 ) -> list[Check]:
-    """Assert the v5 provenance fields on the committed run's latest entry."""
+    """Assert the v6 provenance fields on the committed run's latest entry."""
     return [
         Check(
-            "manifest schema == 5",
-            schema_version == 5,
+            "manifest schema == 6",
+            schema_version == 6,
             f"schema_version={schema_version!r}",
         ),
         Check("seed non-null (B1)", seed is not None, f"seed={seed!r}"),
@@ -309,17 +309,17 @@ def qc_persist_checks(
     output_sha256: dict,
     expected_outputs: set,
 ) -> list[Check]:
-    """Assert the persisted ``qc_clean`` run: v5 manifest + the cleaned-output catalog.
+    """Assert the persisted ``qc_clean`` run: v6 manifest + the cleaned-output catalog.
 
     The Tier-3 analogue of :func:`provenance_checks`. ``qc_clean`` is deterministic
     (threshold filters, no ``random_state``), so it records ``seed=None`` — there is
-    no seed assertion here; what matters is a schema-v5 manifest whose committed
+    no seed assertion here; what matters is a schema-v6 manifest whose committed
     outputs expose **both** cleaned artifacts under one key-set.
     """
     return [
         Check(
-            "qc_clean: manifest schema == 5",
-            schema_version == 5,
+            "qc_clean: manifest schema == 6",
+            schema_version == 6,
             f"schema_version={schema_version!r}",
         ),
         Check(
@@ -365,7 +365,7 @@ def ro_persist_checks(
     output_sha256: dict,
     expected_outputs: set,
 ) -> list[Check]:
-    """Assert the persisted ``remove_outliers`` run: v5 manifest, recorded seed, catalog.
+    """Assert the persisted ``remove_outliers`` run: v6 manifest, recorded seed, catalog.
 
     The #378 analogue of :func:`qc_persist_checks`. Unlike ``qc_clean``, outlier
     detection is *stochastic*, so the run records the resolved integer ``seed`` — asserted
@@ -377,8 +377,8 @@ def ro_persist_checks(
     """
     return [
         Check(
-            "remove_outliers: manifest schema == 5",
-            schema_version == 5,
+            "remove_outliers: manifest schema == 6",
+            schema_version == 6,
             f"schema_version={schema_version!r}",
         ),
         Check(
@@ -455,7 +455,7 @@ def clustering_persist_checks(
     output_sha256: dict,
     expected_outputs: set,
 ) -> list[Check]:
-    """Assert the persisted ``clustering`` run: v5 manifest, recorded seed, catalog, lineage.
+    """Assert the persisted ``clustering`` run: v6 manifest, recorded seed, catalog, lineage.
 
     The #309 analogue of :func:`ro_persist_checks`. clustering is *stochastic*, so the run
     records the resolved integer ``seed`` — asserted here. Unlike ``remove_outliers`` it is a
@@ -467,8 +467,8 @@ def clustering_persist_checks(
     """
     return [
         Check(
-            "clustering: manifest schema == 5",
-            schema_version == 5,
+            "clustering: manifest schema == 6",
+            schema_version == 6,
             f"schema_version={schema_version!r}",
         ),
         Check(
@@ -509,15 +509,15 @@ def hierarchical_clustering_persist_checks(
     output_sha256: dict,
     expected_outputs: set,
 ) -> list[Check]:
-    """Assert the persisted hierarchical ``clustering`` run: v5 manifest, seed=None, catalog.
+    """Assert the persisted hierarchical ``clustering`` run: v6 manifest, seed=None, catalog.
 
     Hierarchical clustering is deterministic (no RNG), so provenance records ``seed=None``
     rather than the resolved integer seed. Otherwise mirrors :func:`clustering_persist_checks`.
     """
     return [
         Check(
-            "hierarchical clustering: manifest schema == 5",
-            schema_version == 5,
+            "hierarchical clustering: manifest schema == 6",
+            schema_version == 6,
             f"schema_version={schema_version!r}",
         ),
         Check(
@@ -558,7 +558,7 @@ def stats_persist_checks(
     output_sha256: dict,
     expected_outputs: set,
 ) -> list[Check]:
-    """Assert the persisted ``descriptive_stats`` run: v5 manifest, seed=None, catalog, lineage.
+    """Assert the persisted ``descriptive_stats`` run: v6 manifest, seed=None, catalog, lineage.
 
     The #488 analogue of :func:`hierarchical_clustering_persist_checks`.
     ``descriptive_stats`` is deterministic (no RNG), so provenance records ``seed=None``.
@@ -569,8 +569,8 @@ def stats_persist_checks(
     """
     return [
         Check(
-            "descriptive_stats: manifest schema == 5",
-            schema_version == 5,
+            "descriptive_stats: manifest schema == 6",
+            schema_version == 6,
             f"schema_version={schema_version!r}",
         ),
         Check(
@@ -632,7 +632,7 @@ def heritability_persist_checks(
     output_sha256: dict,
     expected_outputs: set,
 ) -> list[Check]:
-    """Assert the persisted ``heritability_analysis`` run: v5 manifest, seed=None, lineage.
+    """Assert the persisted ``heritability_analysis`` run: v6 manifest, seed=None, lineage.
 
     The #462 analogue of :func:`stats_persist_checks`. A pure **consumer**: it produces no
     new cleaned version, so the payoff is that it resolved the committed cleaned source
@@ -641,8 +641,8 @@ def heritability_persist_checks(
     """
     return [
         Check(
-            "heritability_analysis: manifest schema == 5",
-            schema_version == 5,
+            "heritability_analysis: manifest schema == 6",
+            schema_version == 6,
             f"schema_version={schema_version!r}",
         ),
         Check(
@@ -892,7 +892,7 @@ def main() -> int:
         checks.append(Check("qc_clean commits a cleaned run", False, f"error={exc!r}"))
 
     if qc_committed:
-        # Read the committed qc run back through the port, then assert the v5
+        # Read the committed qc run back through the port, then assert the v6
         # manifest + the cleaned-output catalog.
         qc_stored = retry(
             lambda: _ports.store().get_run(QC_EXPERIMENT, QC_TOOL_CLASS, "latest")
@@ -973,7 +973,7 @@ def main() -> int:
                     expected_outputs={CLEANED_CSV_NAME, RO_REPORT_NAME},
                 )
             )
-            # Generic v5 provenance (schema/seed/agent/environment/output-keys) —
+            # Generic v6 provenance (schema/seed/agent/environment/output-keys) —
             # the same contract the retired legacy clustering-workflow leg used to
             # prove, now anchored on remove_outliers (#412/devendor-bloommcp-analysis
             # C11.8: that leg drove run_clustering_workflow, retired in Phase 1).

@@ -273,8 +273,13 @@ bool = False) -> ExperimentFrame`, where `ExperimentFrame` has flat fields
 - **Auth:** query as the shared `bloom_agent` role, no per-user token/RLS (Benfica,
   2026-06-09 — reads are not per-user sensitive; re-confirmed still holds, Benfica,
   2026-07-23).
-- **One source per frame, never mixed** — every `ExperimentFrame` load ties to exactly one
-  resolved `cyl_trait_sources` row; ambiguity is a caller error, not a silent merge.
+- **One recipe per frame, never mixed** (replaces "one source per frame", bloom#936) — every
+  raw `ExperimentFrame` load ties to one `recipe_key` (bloom#935): every selected scan computed
+  with it, each read from its own source, with the scans left out counted by reason. With no
+  pin, the recipe covering the most scans is used (newest on a tie). "One source per frame"
+  assumed a source spans the experiment; pipeline write-back creates one source per scan. A
+  `source_id` pin still reads that one source. A plant scanned at more than one age is refused
+  unless `plant_age_days` chooses one (bloom#1213).
 - **Provenance — real gap, not "unchanged from the design":** checked
   `bloommcp/src/bloom_mcp/contract/provenance.py`'s `Provenance` model and
   `bloommcp/src/bloom_mcp/manifest/schema.py`'s `VersionEntry`/`ExperimentBlock` — **neither

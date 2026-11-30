@@ -35,10 +35,10 @@ def test_omitting_both_preserves_todays_summary():
 
     assert "Samples: 2" in result
     # FakeReader has no source concept at all, so there is no ambiguity note.
-    assert "sources available" not in result
+    assert "Recipe " not in result
 
 
-def test_multi_source_experiment_with_no_pin_gets_an_advisory_note(
+def test_unpinned_read_names_the_recipe_used_and_the_others(
     make_multi_source_fake_reader,
 ):
     reader = make_multi_source_fake_reader([9, 10, 11])
@@ -47,9 +47,9 @@ def test_multi_source_experiment_with_no_pin_gets_an_advisory_note(
 
     result = load_experiment_data(_EXPERIMENT)
 
-    assert "3 sources" in result
-    assert "core_list_experiment_sources" in result
-    assert "11" in result  # the resolved (max) source_id
+    assert "Recipe legacy:11" in result
+    assert "legacy:9 (1 scans)" in result
+    assert "core_list_experiment_recipes" in result
 
 
 def test_explicit_source_pin_suppresses_the_advisory_note(
@@ -61,7 +61,7 @@ def test_explicit_source_pin_suppresses_the_advisory_note(
 
     result = load_experiment_data(_EXPERIMENT, source_id=10)
 
-    assert "sources available" not in result
+    assert "Recipe " not in result
 
 
 def test_both_source_id_and_run_id_returns_the_error_string_not_a_crash():
