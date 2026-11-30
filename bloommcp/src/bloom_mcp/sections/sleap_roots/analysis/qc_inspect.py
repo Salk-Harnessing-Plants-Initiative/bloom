@@ -37,11 +37,10 @@ from pathlib import Path
 from shutil import rmtree
 from typing import Optional
 
+import matplotlib
 import numpy as np
 import pandas as pd
 from pydantic import BaseModel, Field
-
-import matplotlib
 
 # Headless: pin Agg before importing the analyze viz funcs below. NOTE: the analyze
 # delegates render on matplotlib's *global* pyplot state (`plt.subplots`), so concurrent
@@ -59,12 +58,12 @@ from sleap_roots_analyze import (
     create_trait_eda_plots,
     inspect_nan_samples,
 )
+from sleap_roots_analyze.data_utils import convert_to_json_serializable
 
 from bloom_mcp.contract import BloomMCPError, OutputLink, Provenance, as_mcp_tool
 from bloom_mcp.data_access import ExperimentReadError
-from bloom_mcp.result_store import CommitFailedError, ManifestReadError
-from sleap_roots_analyze.data_utils import convert_to_json_serializable
 from bloom_mcp.data_access.recipe_notes import load_note
+from bloom_mcp.result_store import CommitFailedError, ManifestReadError
 from bloom_mcp.tools import _ports
 from bloom_mcp.tools._plots import call_with_figure_cleanup, close_figures
 
@@ -79,6 +78,7 @@ from bloom_mcp.tools._qc_shared import (
     _validate_experiment_name,
     _validate_trait_subset,
 )
+from bloom_mcp.tools._raw_read_fields import plant_age_days_field, recipe_key_field
 
 logger = logging.getLogger(__name__)
 
@@ -128,27 +128,18 @@ class QCInspectParams(BaseModel):
     )
     source_id: Optional[int] = Field(
         default=None,
-        description="Pin inspection to a specific raw DB source (see "
-        "core_list_experiment_sources). Omit to use the latest source, same "
-        "as today. Mutually exclusive with run_id.",
+        description="Pin inspection to one raw DB source (see "
+        "core_list_experiment_sources). Omit to load by recipe (recipe_key). "
+        "Mutually exclusive with run_id and recipe_key.",
     )
     run_id: Optional[str] = Field(
         default=None,
-        description="Pin inspection to a specific raw DB source by its "
-        "pipeline run id (see core_list_experiment_sources). Omit to use the "
-        "latest source, same as today. Mutually exclusive with source_id.",
+        description="Pin inspection to one raw DB source by its pipeline run "
+        "id (see core_list_experiment_sources). Omit to load by recipe "
+        "(recipe_key). Mutually exclusive with source_id and recipe_key.",
     )
-    recipe_key: Optional[str] = Field(
-        default=None,
-        description="Use the scans computed with this trait recipe (see "
-        "core_list_experiment_recipes). Omit to use the recipe covering the "
-        "most scans. Mutually exclusive with source_id and run_id.",
-    )
-    plant_age_days: Optional[int] = Field(
-        default=None,
-        description="Use only scans at this plant age. Needed when plants were "
-        "scanned at more than one age.",
-    )
+    recipe_key: Optional[str] = recipe_key_field(with_source_pins=True)
+    plant_age_days: Optional[int] = plant_age_days_field()
 
 
 class QCInspectRecommendation(BaseModel):

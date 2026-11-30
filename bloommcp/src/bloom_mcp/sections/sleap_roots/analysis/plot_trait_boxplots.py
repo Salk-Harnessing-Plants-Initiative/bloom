@@ -57,11 +57,12 @@ from sleap_roots_analyze.visualization import (
 
 from bloom_mcp.contract import BloomMCPError, Provenance, RunLinks, as_mcp_tool
 from bloom_mcp.data_access import ExperimentReadError
-from bloom_mcp.result_store import CommitFailedError, ManifestReadError
 from bloom_mcp.data_access.recipe_notes import load_note
+from bloom_mcp.result_store import CommitFailedError, ManifestReadError
 from bloom_mcp.tools import _ports
 from bloom_mcp.tools._plots import FIGURE_REGISTRY_LOCK, call_with_figure_cleanup
 from bloom_mcp.tools._qc_shared import _validate_experiment_name
+from bloom_mcp.tools._raw_read_fields import plant_age_days_field, recipe_key_field
 
 from ._viz_shared import TRAIT_BATCH_THRESHOLD, resolve_trait_columns
 
@@ -95,17 +96,8 @@ class PlotTraitBoxplotsParams(BaseModel):
         default=None,
         description="Optional slug appended to the version directory name.",
     )
-    recipe_key: Optional[str] = Field(
-        default=None,
-        description="Use the scans computed with this trait recipe (see "
-        "core_list_experiment_recipes). Omit to use the recipe covering the "
-        "most scans.",
-    )
-    plant_age_days: Optional[int] = Field(
-        default=None,
-        description="Use only scans at this plant age. Needed when plants were "
-        "scanned at more than one age.",
-    )
+    recipe_key: Optional[str] = recipe_key_field()
+    plant_age_days: Optional[int] = plant_age_days_field()
 
 
 class PlotTraitBoxplotsResult(RunLinks):

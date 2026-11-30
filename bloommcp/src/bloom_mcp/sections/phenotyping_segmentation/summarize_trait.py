@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from bloom_mcp.contract import BloomMCPError, Provenance, as_mcp_tool
 from bloom_mcp.tools import _ports
+from bloom_mcp.tools._raw_read_fields import plant_age_days_field, recipe_key_field
 
 
 class SummarizeTraitParams(BaseModel):
@@ -21,17 +22,8 @@ class SummarizeTraitParams(BaseModel):
     trait: str = Field(
         ..., description="Trait column to summarize (e.g. root_area_mean)."
     )
-    recipe_key: Optional[str] = Field(
-        default=None,
-        description="Use the scans computed with this trait recipe (see "
-        "core_list_experiment_recipes). Omit to use the recipe covering the "
-        "most scans.",
-    )
-    plant_age_days: Optional[int] = Field(
-        default=None,
-        description="Use only scans at this plant age. Needed when plants were "
-        "scanned at more than one age.",
-    )
+    recipe_key: Optional[str] = recipe_key_field()
+    plant_age_days: Optional[int] = plant_age_days_field()
 
 
 class AccessionTraitStats(BaseModel):

@@ -215,7 +215,7 @@ class ResultStore(Protocol):
         stored provenance so it survives to the committed ``VersionEntry``
         without the caller building a modified ``Provenance`` itself.
         ``recipe``, when given, does the same for the frame's recipe and plant
-        ages (see :func:`recipe_provenance`).
+        ages (see :func:`provenance_with_source`).
         """
         ...
 

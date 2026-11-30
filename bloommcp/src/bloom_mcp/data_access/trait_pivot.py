@@ -15,11 +15,11 @@ import pandas as pd
 
 from .ports import (
     AmbiguousSampleIdentityError,
-    PlantAgeNotFoundError,
     DuplicateTraitReadingError,
     ExperimentFrame,
     MixedPlantAgeError,
     MultipleScansPerPlantError,
+    PlantAgeNotFoundError,
     RecipeFrame,
     SourceInfo,
 )

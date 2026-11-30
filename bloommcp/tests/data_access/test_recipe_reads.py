@@ -395,3 +395,21 @@ def test_a_read_past_its_time_budget_says_how_to_narrow_it(
     assert "4 scans; 1 read" in str(exc.value)
     assert "plant_age_days" in str(exc.value)
     assert fake_supabase_db.rpc_calls.count("get_experiment_traits") == 1
+
+
+@pytest.mark.parametrize(
+    "kwargs", [{}, {"recipe_key": "pipe-A"}, {"plant_age_days": 21}, {"source_id": 5}]
+)
+def test_a_missing_experiment_is_not_found_whatever_the_pin(
+    fake_supabase_storage, fake_supabase_db, kwargs
+):
+    from bloom_mcp.data_access import ExperimentNotFoundError
+
+    with pytest.raises(ExperimentNotFoundError):
+        SupabaseReader().load_experiment("999999", **kwargs)
+
+
+def test_an_empty_experiment_still_loads_empty(fake_supabase_storage, fake_supabase_db):
+    fake_supabase_db.seed_experiment(_EXP, "empty")
+    frame = _load()
+    assert frame.df.empty and frame.recipe is None
