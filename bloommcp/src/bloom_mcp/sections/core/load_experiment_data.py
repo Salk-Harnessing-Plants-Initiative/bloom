@@ -8,6 +8,7 @@ adapter). Always-included in the agent's tool set.
 from typing import Optional
 
 from bloom_mcp.tools import _ports
+from bloom_mcp.tools._raw_read_fields import PlantAgeArg, RecipeKeyArg
 
 _load_data = _ports.load_frame
 
@@ -16,8 +17,8 @@ def load_experiment_data(
     filename: str,
     source_id: Optional[int] = None,
     run_id: Optional[str] = None,
-    recipe_key: Optional[str] = None,
-    plant_age_days: Optional[int] = None,
+    recipe_key: RecipeKeyArg = None,
+    plant_age_days: PlantAgeArg = None,
 ) -> str:
     """Load one experiment and show a summary of its contents.
 
