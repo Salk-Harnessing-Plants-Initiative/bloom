@@ -137,6 +137,7 @@ from sleap_roots_analyze.visualization import create_correlation_heatmap
 from bloom_mcp.contract import BloomMCPError, Provenance, RunLinks, as_mcp_tool
 from bloom_mcp.data_access import ExperimentReadError
 from bloom_mcp.result_store import CommitFailedError, ManifestReadError
+from bloom_mcp.data_access.recipe_notes import load_note
 from bloom_mcp.tools import _ports
 from bloom_mcp.tools._plots import FIGURE_REGISTRY_LOCK, call_with_figure_cleanup
 from bloom_mcp.tools._qc_shared import (
@@ -176,6 +177,17 @@ class PlotCorrelationMatrixParams(BaseModel):
     user_label: Optional[str] = Field(
         default=None,
         description="Optional slug appended to the version directory name.",
+    )
+    recipe_key: Optional[str] = Field(
+        default=None,
+        description="Use the scans computed with this trait recipe (see "
+        "core_list_experiment_recipes). Omit to use the recipe covering the "
+        "most scans.",
+    )
+    plant_age_days: Optional[int] = Field(
+        default=None,
+        description="Use only scans at this plant age. Needed when plants were "
+        "scanned at more than one age.",
     )
 
 
@@ -254,7 +266,12 @@ def plot_correlation_matrix(
 
     _validate_experiment_name(params.experiment)
 
-    frame = reader.load_experiment(params.experiment, version="raw")
+    frame = reader.load_experiment(
+        params.experiment,
+        version="raw",
+        recipe_key=params.recipe_key,
+        plant_age_days=params.plant_age_days,
+    )
     trait_cols = resolve_trait_columns(frame, params.trait_columns, params.experiment)
     if len(trait_cols) < 2:
         raise BloomMCPError(
@@ -350,6 +367,7 @@ def plot_correlation_matrix(
         user_label=params.user_label,
         source_csv=_ports.raw_source_for(params.experiment),
         source=frame.resolved_source,
+        recipe=frame.recipe,
     )
     fig = None
     try:
@@ -401,6 +419,7 @@ def plot_correlation_matrix(
     return PlotCorrelationMatrixResult(
         experiment=params.experiment,
         source=frame.source,
+        data_notes=[n for n in [load_note(frame.recipe)] if n],
         n_traits_plotted=len(trait_cols),
         strong_positive_correlations=high_pos,
         strong_negative_correlations=high_neg,

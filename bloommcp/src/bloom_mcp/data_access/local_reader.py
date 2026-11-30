@@ -33,6 +33,7 @@ from .ports import (
     ExperimentSummary,
     SourcePinningUnsupportedError,
 )
+from .trait_pivot import wide_at_age
 
 
 class LocalReader:
@@ -64,16 +65,21 @@ class LocalReader:
         require_clean: bool = False,
         source_id: Optional[int] = None,
         run_id: Optional[str] = None,
+        recipe_key: Optional[str] = None,
+        plant_age_days: Optional[int] = None,
     ) -> ExperimentFrame:
-        if source_id is not None or run_id is not None:
+        if source_id is not None or run_id is not None or recipe_key is not None:
             # LocalReader has no source-versioned substrate — reject outright
             # rather than silently ignoring the pin (#626). The message names
             # no internal adapter/class, mirroring list_experiment_sources's
             # own care not to leak backend implementation detail.
             raise SourcePinningUnsupportedError(
                 "This backend has no source-versioned raw data to pin "
-                "against; source_id/run_id pinning is not supported here."
+                "against; recipe_key/source_id/run_id pinning is not supported here."
             )
+        if plant_age_days is not None:
+            # An age applies to the raw tier only, as in SupabaseReader.
+            version = "raw"
         safe = self._safe_name(name)
         # Same resolution + same pandas config as the deployed raw path (via the
         # shared loader), rooted at the local input dir, with the un-versioned
@@ -98,6 +104,11 @@ class LocalReader:
                 f"Experiment {name!r} (version={version!r}) could not be resolved."
             )
 
+        if source_label == "raw":
+            plant_col = (
+                "plant_id" if "plant_id" in df.columns else config["sample_id_col"]
+            )
+            df = wide_at_age(df, plant_age_days, name, plant_col=plant_col)
         # No DeprecationWarning here: under this adapter the local input path is a
         # supported, first-class path (SupabaseReader warns on its raw tier).
         return ExperimentFrame(

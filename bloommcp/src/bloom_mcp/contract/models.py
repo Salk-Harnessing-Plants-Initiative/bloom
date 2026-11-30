@@ -67,6 +67,12 @@ class RunLinks(BaseModel):
     manifest_path: str
     outputs: dict[str, str]
     output_links: dict[str, OutputLink] = Field(default_factory=dict)
+    data_notes: list[str] = Field(
+        default_factory=list,
+        description="Remarks about the input data: the recipe and plant ages "
+        "used, a warning when it spans more than one age, or a cleaned version "
+        "made before recipe-based loads.",
+    )
 
 
 class ToolParams(BaseModel):

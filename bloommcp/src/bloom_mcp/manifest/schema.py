@@ -1,4 +1,4 @@
-"""Pydantic models for manifest.json (schema version 5).
+"""Pydantic models for manifest.json (schema version 6).
 
 Every (experiment, tool_class) pair has one manifest.json in the
 bloommcp-data bucket listing all its runs. These models define what
@@ -24,8 +24,12 @@ backend most recently wrote a given catalog, making a mixed-backend history
 split observable by inspecting the file directly (see
 `bloommcp/docs/storage-backends.md`).
 
-Every new field across all three bumps is optional, so previously-written v2,
-v3, and v4 manifests still validate and read without error (see
+Schema version 6 is an **additive** bump over v5: it adds optional `recipe_key`,
+`plant_age_days`, `plant_ages`, `n_scans` and `excluded_scans` to `VersionEntry`,
+recording which trait recipe and plant ages a run's experiment read held (bloom#936).
+
+Every new field across these bumps is optional, so previously-written v2 to v5
+manifests still validate and read without error (see
 `tests/contract/test_v2_backcompat.py`).
 
 Strict mode is on: passing an unknown field raises a ValidationError
@@ -38,7 +42,7 @@ from typing import Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
-CURRENT_SCHEMA_VERSION = 5
+CURRENT_SCHEMA_VERSION = 6
 
 
 class _StrictModel(BaseModel):
@@ -111,6 +115,14 @@ class VersionEntry(_StrictModel):
     # with no tracked source_id.
     source_id: Optional[int] = None
     source_name: Optional[str] = None
+    # --- v6 additive (all optional → v2–v5 manifests still validate) ---
+    # The trait recipe and plant ages the read held, and the scans it left out by
+    # reason. Absent for readers without recipes and for runs before v6.
+    recipe_key: Optional[str] = None
+    plant_age_days: Optional[int] = None
+    plant_ages: Optional[list[int]] = None
+    n_scans: Optional[int] = None
+    excluded_scans: Optional[dict[str, int]] = None
 
 
 class Manifest(_StrictModel):

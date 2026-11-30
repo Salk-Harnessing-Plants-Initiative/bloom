@@ -34,15 +34,15 @@ def _v3_entry() -> VersionEntry:
     )
 
 
-def test_current_schema_version_is_5():
-    """The schema constant and a fresh manifest both report version 5."""
-    assert CURRENT_SCHEMA_VERSION == 5
+def test_current_schema_version_is_6():
+    """The schema constant and a fresh manifest both report version 6."""
+    assert CURRENT_SCHEMA_VERSION == 6
     manifest = Manifest(
         experiment=ExperimentBlock(
             filename="x.csv", source_path="bloommcp_input/x.csv", input_sha256="0" * 64
         )
     )
-    assert manifest.manifest_schema_version == 5
+    assert manifest.manifest_schema_version == 6
     assert manifest.storage_backend is None
 
 

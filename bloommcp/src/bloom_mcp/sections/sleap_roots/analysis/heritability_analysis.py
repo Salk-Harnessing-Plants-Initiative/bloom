@@ -87,6 +87,7 @@ from bloom_mcp.data_access import (
     ExperimentReadError,
 )
 from bloom_mcp.result_store import CommitFailedError, ManifestReadError
+from bloom_mcp.data_access.recipe_notes import analysis_notes
 from bloom_mcp.tools import _ports
 from bloom_mcp.tools._consumer_utils import snapshot_frame
 from bloom_mcp.tools._plots import close_figures, generate_figures, validate_plot_keys
@@ -617,6 +618,7 @@ def heritability_analysis(
                 user_label=params.user_label,
                 source_csv=source_snapshot,
                 source=frame.resolved_source,
+                recipe=frame.recipe,
             )
             # Explicit columns so a zero-row table still writes its header rather than
             # an empty file: every trait failing is a legitimate outcome (the run is
@@ -649,6 +651,7 @@ def heritability_analysis(
     return HeritabilityAnalysisResult(
         experiment=params.experiment,
         source=frame.source,
+        data_notes=analysis_notes(frame, warn_mixed_ages=True),
         n_samples=len(frame.df),
         genotype_col=genotype_col,
         replicate_col=replicate_col,

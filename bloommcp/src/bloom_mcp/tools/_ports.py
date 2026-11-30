@@ -19,6 +19,7 @@ from bloom_mcp.data_access import (
     SupabaseReader,
 )
 from bloom_mcp.data_access.file_ports import FileReader
+from bloom_mcp.data_access.recipe_notes import load_note
 from bloom_mcp.data_access.file_reader import StorageFileReader
 from bloom_mcp.data_access.table_ports import BloomDataReader
 from bloom_mcp.data_access.table_reader import PostgrestTableReader
@@ -89,17 +90,17 @@ def load_frame(
     *,
     source_id: Optional[int] = None,
     run_id: Optional[str] = None,
+    recipe_key: Optional[str] = None,
+    plant_age_days: Optional[int] = None,
 ) -> tuple:
     """Legacy 4-tuple read adapter for the discovery + workflow tools.
 
     Returns ``(df, trait_cols, config, source)`` on success, or
     ``(None, None, None, error_message)`` when the experiment cannot be loaded —
     preserving the 4-tuple contract the tools were written against. ``config``
-    additionally carries ``resolved_source_id``/``available_source_count`` (both
-    ``None`` when not applicable) — read from the SAME ``ExperimentFrame``
-    resolution already performed here, so a caller building a source-ambiguity
-    advisory (like ``qc_clean``'s ``source_note``) never needs its own
-    ``list_sources`` round-trip.
+    additionally carries ``resolved_source_id`` and ``recipe_note`` (both ``None``
+    when not applicable) — read from the SAME ``ExperimentFrame`` resolution
+    already performed here, so a caller never re-queries what the read used.
 
     ``source_id``/``run_id`` optionally pin a specific raw DB source (#626). A
     pin only ever means anything against the raw tier, and this seam has no
@@ -108,10 +109,16 @@ def load_frame(
     would spuriously raise ``AmbiguousSourceSelectionError`` even though the
     caller gave only one selector.
     """
-    version = "raw" if (source_id is not None or run_id is not None) else "latest"
+    pinned = any(p is not None for p in (source_id, run_id, recipe_key, plant_age_days))
+    version = "raw" if pinned else "latest"
     try:
         frame = _reader.load_experiment(
-            filename, version=version, source_id=source_id, run_id=run_id
+            filename,
+            version=version,
+            source_id=source_id,
+            run_id=run_id,
+            recipe_key=recipe_key,
+            plant_age_days=plant_age_days,
         )
     except ExperimentReadError as exc:
         return None, None, None, str(exc)
@@ -124,7 +131,7 @@ def load_frame(
         "resolved_source_id": (
             frame.resolved_source.source_id if frame.resolved_source else None
         ),
-        "available_source_count": frame.available_source_count,
+        "recipe_note": load_note(frame.recipe),
     }
     return frame.df, frame.trait_cols, config, frame.source
 

@@ -45,7 +45,15 @@ class CleanedVersionRequiredError(ExperimentReadError):
 
 
 class AmbiguousSourceSelectionError(ExperimentReadError):
-    """Both ``source_id`` and ``run_id`` were given; the DB read surface rejects that."""
+    """More than one of ``recipe_key``, ``source_id`` and ``run_id`` was given."""
+
+
+class RecipeNotFoundError(ExperimentReadError):
+    """A ``recipe_key`` pin names a recipe the experiment does not have."""
+
+
+class PlantAgeNotFoundError(ExperimentReadError):
+    """A ``plant_age_days`` pin matches no scan of the experiment."""
 
 
 class SourcePinningUnsupportedError(ExperimentReadError):
@@ -72,6 +80,10 @@ class MultipleScansPerPlantError(ExperimentReadError):
     """
 
 
+class MixedPlantAgeError(MultipleScansPerPlantError):
+    """A plant has scans at more than one age and no ``plant_age_days`` was given."""
+
+
 class AmbiguousRunIdError(ExperimentReadError):
     """A ``run_id`` pin matches more than one source.
 
@@ -90,6 +102,26 @@ class DuplicateTraitReadingError(ExperimentReadError):
     """
 
 
+@dataclass(frozen=True)
+class RecipeFrame:
+    """Which recipe and plant ages a frame holds, and which scans were left out.
+
+    ``recipe_key`` is None for a ``source_id``/``run_id`` pin. ``excluded`` counts
+    left-out scans by reason: ``other_recipe``, ``legacy_only``, ``no_traits``,
+    ``other_age``. ``other_recipes`` lists the experiment's other recipes as
+    ``(recipe_key, n_scans)``.
+    """
+
+    recipe_key: Optional[str]
+    recipe_kind: Optional[str]
+    n_scans: int
+    plant_age_days: Optional[int] = None
+    plant_ages: tuple[int, ...] = ()
+    scans_without_age: int = 0
+    excluded: tuple[tuple[str, int], ...] = ()
+    other_recipes: tuple[tuple[str, int], ...] = ()
+
+
 @dataclass(frozen=True, eq=False)
 class ExperimentFrame:
     """An experiment's data plus its adapter-declared column roles.
@@ -105,15 +137,11 @@ class ExperimentFrame:
     re-resolution at commit time can race ahead of what this frame's data
     actually is (see ``ResultStore.create_run``'s ``source`` parameter).
 
-    ``available_source_count`` is the number of distinct sources ``list_sources``
-    would return for this experiment, captured from the SAME resolution
-    ``load_experiment`` already performed to produce ``resolved_source`` — never
-    a fresh, independent ``list_sources`` call. A caller that wants to tell an
-    agent "there was more than one source to choose from" should read this
-    field rather than re-querying: a second call would be both a redundant DB
-    round-trip and a TOCTOU window (the count could change between the two
-    reads). ``None`` for a cleaned-tier read or an adapter with no source
-    concept, same as ``resolved_source``.
+    ``recipe`` is the recipe and plant ages behind the frame: from the read
+    itself for a raw read, or from the version's manifest entry for a cleaned
+    read. ``None`` when the adapter has no recipes or the cleaned version
+    predates them. ``notes`` are caller-facing remarks about the data (e.g. a
+    cleaned version made before recipe-based loads).
     """
 
     df: pd.DataFrame
@@ -124,7 +152,8 @@ class ExperimentFrame:
     sample_id_col: Optional[str]
     source: str
     resolved_source: Optional["SourceInfo"] = None
-    available_source_count: Optional[int] = None
+    recipe: Optional[RecipeFrame] = None
+    notes: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -161,6 +190,8 @@ class ExperimentReader(Protocol):
         require_clean: bool = False,
         source_id: Optional[int] = None,
         run_id: Optional[str] = None,
+        recipe_key: Optional[str] = None,
+        plant_age_days: Optional[int] = None,
     ) -> ExperimentFrame:
         """Resolve ``name`` to an :class:`ExperimentFrame`.
 
@@ -188,6 +219,12 @@ class ExperimentReader(Protocol):
         with no source concept MUST raise :class:`SourcePinningUnsupportedError`
         immediately when either is non-``None``, rather than silently ignoring
         the pin.
+
+        ``recipe_key`` pins one trait recipe (raw tier only); an adapter with no
+        recipes raises :class:`SourcePinningUnsupportedError` for it.
+        ``plant_age_days`` keeps only scans at that age (raw tier only); without
+        it, a plant with scans at more than one age raises
+        :class:`MixedPlantAgeError`.
         """
         ...
 

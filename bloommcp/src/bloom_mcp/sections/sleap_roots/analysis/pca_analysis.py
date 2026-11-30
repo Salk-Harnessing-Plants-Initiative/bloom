@@ -60,6 +60,7 @@ from bloom_mcp.data_access import (
     ExperimentReadError,
 )
 from bloom_mcp.result_store import CommitFailedError, ManifestReadError
+from bloom_mcp.data_access.recipe_notes import analysis_notes
 from bloom_mcp.tools import _ports
 from bloom_mcp.tools._consumer_utils import _build_output_frame, snapshot_frame
 from bloom_mcp.tools._plots import (
@@ -437,6 +438,7 @@ def pca_analysis(
                 user_label=params.user_label,
                 source_csv=source_snapshot,
                 source=frame.resolved_source,
+                recipe=frame.recipe,
             )
             _loadings_frame(pca).to_csv(run.staging_dir / _LOADINGS_NAME, index=True)
             _build_output_frame(frame, scores_df).to_csv(
@@ -459,6 +461,7 @@ def pca_analysis(
     return PCAAnalysisResult(
         experiment=params.experiment,
         source=frame.source,
+        data_notes=analysis_notes(frame, warn_mixed_ages=True),
         n_samples=len(selected),
         n_features=len(pca.feature_names),
         n_components=pca.n_components,
