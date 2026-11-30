@@ -540,6 +540,24 @@ bloomctl scrna hdf5 list myb41 -p staging                            # by datase
 bloomctl scrna hdf5 list --file myb41_transgene_load.h5ad -p staging # is this one stored?
 ```
 
+### The input file
+
+| Part of the h5ad | What it holds | Needed | MYB41 example |
+|---|---|---|---|
+| `X` | expression per cell × gene, as `uns['normalization']` describes | yes | log1p of counts per 10,000 |
+| `layers['counts']` | raw counts | optional | yes |
+| `obs` | one row per cell: a cluster column (`--annotation`), a sample column (`--sample-column`), optionally a genotype column (`--genotype-column`) | yes | `cluster`, `library` |
+| `var` | one row per gene, gene IDs as the species' annotation writes them | yes | `AT1G01010`, … |
+| `obsm['X_umap']` | 2-D UMAP coordinates, one row per cell | yes | yes |
+| `uns['normalization']` | how `X` was made: `transform`, `scaling`, `target_sum`, `counts_layer` | yes | `log1p`, `library_size`, `10000`, `counts` |
+| `uns[<DE key>]` | a DE result in scanpy's `rank_genes_groups` layout, one column per cluster | optional | `de_cluster`, `de_genotype_*` |
+
+A DE result is loaded by `hdf5 upload --de-key` (each cluster against the rest) or later by
+[`scrna de load`](#bloomctl-scrna-de-load) (against the rest, against one cluster, or two
+genotypes within each cluster). A genotype result's `params.group` and `params.reference`
+name its two genotypes as the dataset spells them, e.g. "pFACT nuclei of the same cluster"
+and "Col-0 nuclei of the same cluster". The checks below say what each part must satisfy.
+
 **Upload** stores the file and loads the dataset from it — its cells and each gene's counts —
 so the explorer can show them and colour them by any gene. It needs a writer or admin login, or the pipeline's (`bloom_workflows`).
 Before sending anything it checks the file's structure:
@@ -789,13 +807,15 @@ The block's shape decides what is stored:
 | `reference` = a cell type, e.g. `"c5"` | `<type>_vs_c5`, under the tested type | none |
 | one column per cell type, two genotypes | `G1_vs_G2` with each genotype's cell count | `--genotypes G1 G2` |
 
-Notes:
+The block is laid out as [the input file](#the-input-file) describes. Rules when loading:
 
-- `--genotypes` names the pair because such blocks describe their groups in prose; the fold
-  change is positive when higher in G1. Both must be genotypes the dataset records, and G1 and
-  G2 must be the ones the block's `group` and `reference` name; the wrong order or the wrong
-  key is refused.
-- A cell type with no results (too few cells) is stored as not tested, with its cell counts.
+- FILE must be the file the dataset was loaded from (checked by fingerprint).
+- One block per call; each block becomes its own DE run.
+- `--genotypes G1 G2` must match the block's `group` and `reference` in that order; the wrong
+  order or the wrong key is refused. The fold change is positive when higher in G1.
+- Run with `--dry-run` first and check the two genotype lines it prints.
+- A cluster whose column is all NaN (too few cells) is stored as not tested, with its cell
+  counts; a cluster with no column gets no row.
 - Running the same command again continues a stopped load and writes nothing twice.
 - Needs a writer or admin login. The pipeline's account can only add DE while it is still
   loading a dataset.
