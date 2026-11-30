@@ -245,10 +245,14 @@ class SupabaseReader:
 
     def list_recipes(self, name: str) -> list[RecipeSummary]:
         """The experiment's trait recipes, scan counts and plant ages."""
-        return summarise_recipes(
-            _parse_experiment_id(name),
-            rpc=lambda fn, params: _safe_rpc(fn, params, name=name),
+        experiment_id = _parse_experiment_id(name)
+        recipes = summarise_recipes(
+            experiment_id, rpc=lambda fn, params: _safe_rpc(fn, params, name=name)
         )
+        # No recipes: say "not found" for a missing experiment, not "no trait data".
+        if not recipes and not self._experiment_exists(experiment_id):
+            raise ExperimentNotFoundError(f"Experiment {name!r} could not be resolved.")
+        return recipes
 
     def list_sources(self, name: str) -> list[SourceInfo]:
         experiment_id = _parse_experiment_id(name)

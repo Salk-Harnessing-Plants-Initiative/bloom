@@ -19,7 +19,7 @@ RECIPE_KEY_PATTERN = r"^([0-9a-f]{64}|legacy:[0-9]+|unattributed)$"
 _RECIPE_KEY_DESCRIPTION = (
     "Use the scans computed with this trait recipe (see "
     "core_list_experiment_recipes). Omit to use the recipe covering the most "
-    "scans."
+    "scans (at plant_age_days, if given)."
 )
 _SOURCE_PINS_NOTE = " Mutually exclusive with source_id and run_id."
 _PLANT_AGE_DESCRIPTION = (

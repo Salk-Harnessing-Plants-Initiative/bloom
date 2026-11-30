@@ -33,7 +33,11 @@ def list_experiment_recipes(experiment: str) -> str:
     lines = [f"{len(recipes)} recipe(s) for {experiment!r}:"]
     for r in recipes:
         kind = f" ({r.recipe_kind})" if r.recipe_kind else ""
-        default = "  <- used when no recipe_key is given" if r.is_default else ""
+        default = (
+            "  <- used when neither recipe_key nor plant_age_days is given"
+            if r.is_default
+            else ""
+        )
         lines.append(f"  recipe_key={r.recipe_key}{kind}: {r.n_scans} scans{default}")
         if r.ages:
             ages = ", ".join(

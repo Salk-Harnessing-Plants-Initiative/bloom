@@ -57,6 +57,9 @@ def test_every_recipe_key_and_plant_age_is_checked_at_input():
             assert all(
                 b.get("pattern") == RECIPE_KEY_PATTERN for b in _non_null(prop)
             ), f"{tool}: recipe_key has no format check"
+            assert "at plant_age_days, if given" in prop.get(
+                "description", ""
+            ), f"{tool}: recipe_key description omits that the default is per age"
             checked["recipe_key"].add(tool)
         for prop in _field_schemas(schema, "plant_age_days"):
             assert all(
