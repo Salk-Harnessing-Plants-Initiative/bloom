@@ -131,7 +131,9 @@ def load_frame(
         "resolved_source_id": (
             frame.resolved_source.source_id if frame.resolved_source else None
         ),
-        "recipe_note": load_note(frame.recipe),
+        # The read's own note, then the frame's (e.g. a pre-recipe cleaned version).
+        "recipe_note": " ".join(filter(None, [load_note(frame.recipe), *frame.notes]))
+        or None,
     }
     return frame.df, frame.trait_cols, config, frame.source
 

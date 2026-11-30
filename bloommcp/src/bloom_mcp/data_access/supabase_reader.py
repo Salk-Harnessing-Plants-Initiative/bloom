@@ -22,6 +22,7 @@ silent merge (Decision D5).
 from __future__ import annotations
 
 import logging
+import time
 from pathlib import Path
 from typing import Optional
 
@@ -39,12 +40,14 @@ from .ports import (
     ExperimentNotFoundError,
     ExperimentReadError,
     ExperimentSummary,
+    ExperimentTooLargeError,
+    PlantAgeNotFoundError,
     RecipeFrame,
     SourceInfo,
     SourcePinNotFoundError,
 )
 from .cleaned_recipe import cleaned_recipe
-from .experiment_listing import list_cyl_experiments
+from .experiment_listing import TABLE_CYL_EXPERIMENTS, list_cyl_experiments
 from .recipe_resolution import (
     RecipeSummary,
     choose_recipe,
@@ -53,7 +56,6 @@ from .recipe_resolution import (
     summarise_recipes,
 )
 from .trait_pivot import (
-    METADATA_COLS,
     PivotedBatch,
     combine,
     pivot_batch,
@@ -62,18 +64,17 @@ from .trait_pivot import (
 
 logger = logging.getLogger(__name__)
 
-# genotype + sample_id + the metadata columns, before any trait columns are added —
-# used to report `total_columns` in a list_experiments() summary.
-_FIXED_COLUMN_COUNT = 2 + len(METADATA_COLS)
 # Scans per get_experiment_traits call: keeps each call under bloom_agent's 15 s
 # statement_timeout on experiment 1 (~1,035 trait rows per scan).
 TRAIT_READ_SCAN_BATCH = 250
+# Wall-time budget for one raw read's batches; past it the read stops and says how
+# to narrow it, rather than running into the client's tool-call timeout. Both
+# values are placeholders until experiment 1 is timed on staging.
+TRAIT_READ_BUDGET_S = 240.0
 
 # RPC/table names, named once so a rename or typo is a single-line fix.
 _RPC_GET_EXPERIMENT_TRAITS = "get_experiment_traits"
-_RPC_GET_EXPERIMENT_SUMMARY_COUNTS = "get_experiment_summary_counts"
 _RPC_LIST_EXPERIMENT_TRAIT_SOURCES = "list_experiment_trait_sources"
-_TABLE_CYL_EXPERIMENTS = "cyl_experiments"
 
 
 class SupabaseReader:
@@ -154,12 +155,10 @@ class SupabaseReader:
         experiment_id = _parse_experiment_id(name)
         scans = experiment_scans(experiment_id)
         if source_id is not None or run_id is not None:
-            chosen = scans_at_age(scans, plant_age_days, name)
             return self._load_pinned(
                 name,
                 experiment_id,
-                chosen,
-                other_age=len(scans) - len(chosen),
+                scans,
                 plant_age_days=plant_age_days,
                 source_id=source_id,
                 run_id=run_id,
@@ -195,9 +194,8 @@ class SupabaseReader:
         self,
         name: str,
         experiment_id: int,
-        scans,
+        scans: pd.DataFrame,
         *,
-        other_age: int,
         plant_age_days: Optional[int],
         source_id: Optional[int],
         run_id: Optional[str],
@@ -206,6 +204,8 @@ class SupabaseReader:
         source = self._resolve_from_sources(
             name, self.list_sources(name), source_id=source_id, run_id=run_id
         )
+        chosen = scans_at_age(scans, plant_age_days, name)
+        other_age = len(scans) - len(chosen)
         batches = _read_batches(
             name,
             {
@@ -213,12 +213,19 @@ class SupabaseReader:
                 "source_id_": source.source_id,
                 "run_id_": None,
             },
-            [int(s) for s in scans["scan_id"]],
+            [int(s) for s in chosen["scan_id"]],
         )
+        if not batches and plant_age_days is not None:
+            ages, _ = plant_ages(scans)
+            raise PlantAgeNotFoundError(
+                f"No scan of source {source.source_id} is at plant age "
+                f"{plant_age_days} days in experiment {name!r}. Ages in the "
+                f"experiment: {', '.join(map(str, ages)) or 'none recorded'}."
+            )
         read = (
             pd.concat([b.scans for b in batches], ignore_index=True)
             if batches
-            else scans.iloc[0:0]
+            else chosen.iloc[0:0]
         )
         ages, without_age = plant_ages(read)
         recipe = RecipeFrame(
@@ -286,10 +293,8 @@ class SupabaseReader:
     ) -> Optional[SourceInfo]:
         """Resolve a pin against an already-fetched ``sources`` list.
 
-        Shared by :meth:`resolve_source` (the public, occasional-discovery
-        path — fetches its own ``sources``) and :meth:`load_experiment` (which
-        passes the ``sources`` it already fetched, so a single raw read never
-        calls ``list_sources`` twice).
+        Shared by :meth:`resolve_source` (the public discovery path) and
+        :meth:`_load_pinned` (a ``source_id``/``run_id`` raw read).
         """
         if source_id is not None and run_id is not None:
             raise AmbiguousSourceSelectionError(
@@ -309,9 +314,9 @@ class SupabaseReader:
                 raise SourcePinNotFoundError(
                     f"No source/run matching the given pin for experiment {name!r}."
                 )
-            # Legacy-only data (source_id IS NULL for every trait row) — a
-            # normal state, not an error; load_experiment falls back to an
-            # unpinned fetch and records no source identity.
+            # Legacy-only data (source_id IS NULL for every trait row): no
+            # source to name. Raw reads load these rows as the `unattributed`
+            # recipe.
             return None
 
         if source_id is not None:
@@ -332,8 +337,8 @@ class SupabaseReader:
                 # pipeline_run_id carries no DB uniqueness constraint (only
                 # idempotency_key is enforced) -- a run_id pin is not guaranteed
                 # to resolve to exactly one source. Raise rather than silently
-                # picking one of the matches, which would undermine "one source
-                # per frame is structural, not asserted" (see module docstring).
+                # picking one of the matches, which would mix sources in one
+                # frame.
                 raise AmbiguousRunIdError(
                     f"run_id {run_id!r} matches {len(matches)} distinct sources "
                     f"for experiment {name!r}; pipeline_run_id does not "
@@ -341,17 +346,15 @@ class SupabaseReader:
                 )
             return matches[0]
 
-        # Unpinned: latest is the experiment-wide max source_id — resolved once
-        # here and pinned explicitly by the caller, rather than ever calling
-        # get_experiment_traits unpinned and trusting its per-scan `is_latest`
-        # disjunction to agree across every scan (see module docstring).
+        # Unpinned: the experiment-wide newest source, for resolve_source's
+        # discovery callers. Raw reads never use this: they load by recipe.
         return max(sources, key=lambda s: s.source_id)
 
     def _experiment_exists(self, experiment_id: int) -> bool:
         try:
             client = _sc.get_postgrest_client()
             response = (
-                client.table(_TABLE_CYL_EXPERIMENTS)
+                client.table(TABLE_CYL_EXPERIMENTS)
                 .select("id")
                 .eq("id", experiment_id)
                 .execute()
@@ -399,7 +402,16 @@ def _parse_experiment_id(name: str) -> int:
 def _read_batches(name: str, params: dict, scan_ids: list[int]) -> list[PivotedBatch]:
     """``get_experiment_traits`` once per batch of scans, each pivoted on arrival."""
     batches = []
+    began = time.monotonic()
     for start in range(0, len(scan_ids), TRAIT_READ_SCAN_BATCH):
+        if start and time.monotonic() - began > TRAIT_READ_BUDGET_S:
+            raise ExperimentTooLargeError(
+                f"Experiment {name!r} is too large to load in one call "
+                f"({len(scan_ids)} scans; {start} read in "
+                f"{int(TRAIT_READ_BUDGET_S)} s). Pass plant_age_days or "
+                "recipe_key to load fewer scans (core_list_experiment_recipes "
+                "lists them)."
+            )
         rows = _safe_rpc(
             _RPC_GET_EXPERIMENT_TRAITS,
             {**params, "scan_ids_": scan_ids[start : start + TRAIT_READ_SCAN_BATCH]},

@@ -9,6 +9,7 @@ import pandas as pd
 from bloom_mcp.experiment_utils import detect_columns
 
 from .ports import (
+    AmbiguousSourceSelectionError,
     CleanedVersionRequiredError,
     ExperimentFrame,
     ExperimentNotFoundError,
@@ -120,21 +121,19 @@ class FakeReader:
         if version == "latest_qc":
             version = "latest"
 
-        if plant_age_days is not None:
-            # An age applies to the raw tier only, as in SupabaseReader.
-            version = "raw"
-
         if version not in ("latest", "raw"):
             cleaned = self._cleaned.get(name, {}).get(version)
             if cleaned is None:
                 raise ExperimentNotFoundError(
                     f"Version {version!r} not found for experiment {name!r}."
                 )
+            _refuse_age_on_cleaned(plant_age_days, f"{version}_cleaned", name)
             return _frame(cleaned, f"{version}_cleaned")
 
         if version == "latest":
             latest = self._latest.get(name)
             if latest is not None:
+                _refuse_age_on_cleaned(plant_age_days, f"{latest}_cleaned", name)
                 return _frame(self._cleaned[name][latest], f"{latest}_cleaned")
 
         if require_clean:
@@ -170,6 +169,18 @@ class FakeReader:
                 )
             )
         return summaries
+
+
+def _refuse_age_on_cleaned(
+    plant_age_days: Optional[int], label: str, name: str
+) -> None:
+    """An age applies to the raw tier only; refuse it on a cleaned version, as
+    SupabaseReader does."""
+    if plant_age_days is not None:
+        raise AmbiguousSourceSelectionError(
+            f"plant_age_days cannot be honored: a cleaned version ({label}) "
+            f"resolved for {name!r}; pass version='raw' instead."
+        )
 
 
 def _stem(name: str) -> str:

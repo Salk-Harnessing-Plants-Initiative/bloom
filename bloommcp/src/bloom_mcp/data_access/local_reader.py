@@ -20,12 +20,17 @@ from typing import Optional
 
 from bloom_mcp.experiment_utils import (
     list_experiments as _list_experiments,
+)
+from bloom_mcp.experiment_utils import (
     load_experiment_data as _load_experiment_data,
+)
+from bloom_mcp.experiment_utils import (
     resolve_experiment_local_root,
 )
 from bloom_mcp.storage_backend import is_local_backend, selected_backend_name
 
 from .ports import (
+    AmbiguousSourceSelectionError,
     CleanedVersionRequiredError,
     ExperimentFrame,
     ExperimentNotFoundError,
@@ -77,9 +82,6 @@ class LocalReader:
                 "This backend has no source-versioned raw data to pin "
                 "against; recipe_key/source_id/run_id pinning is not supported here."
             )
-        if plant_age_days is not None:
-            # An age applies to the raw tier only, as in SupabaseReader.
-            version = "raw"
         safe = self._safe_name(name)
         # Same resolution + same pandas config as the deployed raw path (via the
         # shared loader), rooted at the local input dir, with the un-versioned
@@ -104,6 +106,12 @@ class LocalReader:
                 f"Experiment {name!r} (version={version!r}) could not be resolved."
             )
 
+        if source_label != "raw" and plant_age_days is not None:
+            # An age applies to the raw tier only; refused, as in SupabaseReader.
+            raise AmbiguousSourceSelectionError(
+                f"plant_age_days cannot be honored: a cleaned version "
+                f"({source_label}) resolved for {name!r}; pass version='raw' instead."
+            )
         if source_label == "raw":
             plant_col = (
                 "plant_id" if "plant_id" in df.columns else config["sample_id_col"]

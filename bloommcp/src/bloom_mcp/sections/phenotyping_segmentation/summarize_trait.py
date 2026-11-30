@@ -4,6 +4,8 @@ One tool per file: define the input/output models and the ``@as_mcp_tool``
 function here, then register it in this package's ``__init__``.
 """
 
+from typing import Optional
+
 from pydantic import BaseModel, Field
 
 from bloom_mcp.contract import BloomMCPError, Provenance, as_mcp_tool
@@ -19,6 +21,17 @@ class SummarizeTraitParams(BaseModel):
     trait: str = Field(
         ..., description="Trait column to summarize (e.g. root_area_mean)."
     )
+    recipe_key: Optional[str] = Field(
+        default=None,
+        description="Use the scans computed with this trait recipe (see "
+        "core_list_experiment_recipes). Omit to use the recipe covering the "
+        "most scans.",
+    )
+    plant_age_days: Optional[int] = Field(
+        default=None,
+        description="Use only scans at this plant age. Needed when plants were "
+        "scanned at more than one age.",
+    )
 
 
 class AccessionTraitStats(BaseModel):
@@ -33,6 +46,10 @@ class SummarizeTraitResult(BaseModel):
     trait: str
     grouped_by: str = Field(..., description="Column the stats are grouped by.")
     by_accession: list[AccessionTraitStats]
+    data_notes: list[str] = Field(
+        default_factory=list,
+        description="What the read used: recipe, scans left out, plant ages.",
+    )
 
 
 @as_mcp_tool(input_model=SummarizeTraitParams, output_model=SummarizeTraitResult)
@@ -46,12 +63,19 @@ def summarize_trait(
     list_available_experiments + load_experiment_data to pick the experiment
     and the trait column.
     """
-    df, _trait_cols, config, source = _ports.load_frame(params.experiment)
+    df, _trait_cols, config, source = _ports.load_frame(
+        params.experiment,
+        recipe_key=params.recipe_key,
+        plant_age_days=params.plant_age_days,
+    )
     if df is None:
         raise BloomMCPError(
             code="invalid_input",
             message=f"Could not load experiment {params.experiment!r}: {source}",
-            remedy="Use an experiment identifier from list_available_experiments.",
+            remedy=(
+                "Use an experiment identifier from list_available_experiments; "
+                "if plants were scanned at more than one age, pass plant_age_days."
+            ),
         )
     if params.trait not in df.columns:
         raise BloomMCPError(
@@ -82,4 +106,5 @@ def summarize_trait(
         trait=params.trait,
         grouped_by=group_col,
         by_accession=rows,
+        data_notes=[config["recipe_note"]] if config.get("recipe_note") else [],
     )

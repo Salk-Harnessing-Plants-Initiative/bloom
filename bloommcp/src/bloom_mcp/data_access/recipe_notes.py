@@ -15,8 +15,10 @@ _REASON_WORDS = {
 MIXED_AGE_WARNING = (
     "This data spans plant ages {ages} days. If accessions were scanned at "
     "different ages, age differences can read as genetic ones; run qc_clean "
-    "with plant_age_days to analyse one age."
+    "with plant_age_days{then} to analyse one age."
 )
+# An outliers version is preferred over a plain clean, so it must be redone too.
+_THEN_OUTLIERS = ", then remove_outliers,"
 
 
 def load_note(recipe: Optional[RecipeFrame]) -> Optional[str]:
@@ -58,7 +60,10 @@ def analysis_notes(frame: ExperimentFrame, *, warn_mixed_ages: bool) -> list[str
         and frame.recipe is not None
         and len(frame.recipe.plant_ages) > 1
     ):
-        notes.append(MIXED_AGE_WARNING.format(ages=_ages(frame.recipe.plant_ages)))
+        then = _THEN_OUTLIERS if frame.source.startswith("outliers_") else ""
+        notes.append(
+            MIXED_AGE_WARNING.format(ages=_ages(frame.recipe.plant_ages), then=then)
+        )
     return notes
 
 

@@ -314,10 +314,84 @@ def test_local_reader_refuses_a_recipe_pin(local_root):
 
 def test_local_reader_applies_an_age_pin_and_refuses_mixed_ages(local_root):
     _wide([14, 21, 14, 21]).to_csv(local_root / "e.csv", index=False)
-    frame = LocalReader().load_experiment("e.csv", plant_age_days=21)
+    frame = LocalReader().load_experiment("e.csv", version="raw", plant_age_days=21)
     assert list(frame.df["plant_age_days"]) == [21, 21]
     mixed = _wide([14, 21])
     mixed["plant_id"] = [1, 1]
     mixed.to_csv(local_root / "m.csv", index=False)
     with pytest.raises(MixedPlantAgeError):
         LocalReader().load_experiment("m.csv", version="raw")
+
+
+def test_source_pin_with_an_age_it_does_not_cover_is_refused(
+    fake_supabase_storage, fake_supabase_db
+):
+    # Source 100 covers one scan at 14 days; the experiment also has 21-day scans.
+    _two_ages(fake_supabase_db)
+    with pytest.raises(PlantAgeNotFoundError) as exc:
+        _load(source_id=100, plant_age_days=21)
+    assert "source 100" in str(exc.value)
+    assert "21 days" in str(exc.value)
+
+
+def test_qc_clean_reports_the_age_not_a_column_error(
+    fake_supabase_storage, fake_supabase_db
+):
+    from bloom_mcp.contract import BloomMCPError
+    from bloom_mcp.sections.sleap_roots.analysis.qc_clean import (
+        QCCleanParams,
+        qc_clean,
+    )
+    from bloom_mcp.tools import _ports
+
+    _two_ages(fake_supabase_db)
+    _ports.configure(reader=SupabaseReader())
+    with pytest.raises(BloomMCPError) as exc:
+        qc_clean(QCCleanParams(experiment=str(_EXP), source_id=100, plant_age_days=21))
+    assert "plant age 21" in exc.value.message
+
+
+@pytest.mark.parametrize("version", ["latest", "v1"])
+def test_fake_reader_refuses_an_age_on_a_cleaned_version(version):
+    reader = FakeReader()
+    reader.add_experiment("e", _wide([14, 21, 14, 21]))
+    reader.add_cleaned_version("e", "v1", _wide([14, 21, 14, 21]))
+    with pytest.raises(AmbiguousSourceSelectionError):
+        reader.load_experiment("e", version=version, plant_age_days=21)
+    frame = reader.load_experiment("e", version="raw", plant_age_days=21)
+    assert list(frame.df["plant_age_days"]) == [21, 21]
+
+
+def test_default_recipe_is_chosen_within_the_pinned_age(
+    fake_supabase_storage, fake_supabase_db
+):
+    # Recipe A: 6 plants at 14 days + 1 at 21. Recipe B: 3 plants at 21 days.
+    scans = [(1000 + i, i, 100 + i, 14) for i in range(6)] + [(1006, 6, 106, 21)]
+    scans += [(2000 + i, 20 + i, 200 + i, 21) for i in range(3)]
+    _seed(
+        fake_supabase_db,
+        scans,
+        recipes={
+            **{100 + i: "A" for i in range(7)},
+            **{200 + i: "B" for i in range(3)},
+        },
+    )
+    assert _load().recipe.recipe_key == "A"
+    at_21 = _load(plant_age_days=21)
+    assert at_21.recipe.recipe_key == "B"
+    assert len(at_21.df) == 3
+
+
+def test_a_read_past_its_time_budget_says_how_to_narrow_it(
+    fake_supabase_storage, fake_supabase_db, monkeypatch
+):
+    from bloom_mcp.data_access import ExperimentTooLargeError
+
+    _pipeline(fake_supabase_db, 4)
+    monkeypatch.setattr(_reader_mod, "TRAIT_READ_SCAN_BATCH", 1)
+    monkeypatch.setattr(_reader_mod, "TRAIT_READ_BUDGET_S", -1.0)
+    with pytest.raises(ExperimentTooLargeError) as exc:
+        _load()
+    assert "4 scans; 1 read" in str(exc.value)
+    assert "plant_age_days" in str(exc.value)
+    assert fake_supabase_db.rpc_calls.count("get_experiment_traits") == 1

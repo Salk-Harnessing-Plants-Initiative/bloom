@@ -12,7 +12,7 @@ from .trait_pivot import GENOTYPE_COL, METADATA_COLS, SAMPLE_ID_COL
 logger = logging.getLogger(__name__)
 
 _RPC_GET_EXPERIMENT_SUMMARY_COUNTS = "get_experiment_summary_counts"
-_TABLE_CYL_EXPERIMENTS = "cyl_experiments"
+TABLE_CYL_EXPERIMENTS = "cyl_experiments"
 # genotype + sample_id + the metadata columns, before any trait columns are added.
 _FIXED_COLUMN_COUNT = 2 + len(METADATA_COLS)
 
@@ -21,7 +21,7 @@ def list_cyl_experiments() -> list[ExperimentSummary]:
     """Every cylinder experiment with its plant and trait counts (one bulk call)."""
     try:
         client = _sc.get_postgrest_client()
-        response = client.table(_TABLE_CYL_EXPERIMENTS).select("id,name").execute()
+        response = client.table(TABLE_CYL_EXPERIMENTS).select("id,name").execute()
     except Exception as exc:
         raise ExperimentReadError(
             "Could not list experiments: the database read failed."
@@ -35,7 +35,7 @@ def list_cyl_experiments() -> list[ExperimentSummary]:
     # per-experiment granularity to fail-open into, so it surfaces as a
     # structured error rather than silently excluding whichever
     # experiment happened to be mid-loop (Decision D4). Not routed through
-    # `_safe_rpc`: that helper's `name` parameter is for a single
+    # `supabase_reader._safe_rpc`: its `name` parameter is for a single
     # experiment's error message and has no fit for an all-experiments
     # bulk call.
     try:

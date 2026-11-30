@@ -52,6 +52,10 @@ class RecipeNotFoundError(ExperimentReadError):
     """A ``recipe_key`` pin names a recipe the experiment does not have."""
 
 
+class ExperimentTooLargeError(ExperimentReadError):
+    """A raw read ran past its time budget; narrow it with an age or recipe."""
+
+
 class PlantAgeNotFoundError(ExperimentReadError):
     """A ``plant_age_days`` pin matches no scan of the experiment."""
 
