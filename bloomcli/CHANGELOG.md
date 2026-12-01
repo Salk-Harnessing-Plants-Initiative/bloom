@@ -8,6 +8,13 @@ and this project uses [PEP 440](https://peps.python.org/pep-0440/) versioning
 
 ## [Unreleased]
 
+### Fixed
+
+- `scrna hdf5 upload --de-key` names a DE run `scanpy-<method>-one-vs-rest` only for scanpy's
+  own methods (`wilcoxon`, `t-test`, `t-test_overestim_var`, `logreg`); any other method keeps
+  the file's text. Scanpy runs keep their name and hash. A load of a non-scanpy file stopped
+  before this release can't be resumed after it; an admin has to look at that dataset.
+
 ## [0.1.0a20] - 2026-11-10 — genome browser builds
 
 ### Added
