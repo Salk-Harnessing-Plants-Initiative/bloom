@@ -871,9 +871,8 @@ export default function DifferentialExpressionAnalysis({
 
       <Typography variant="body2" color="text.secondary" mb={3}>
         Differential expression analysis identifies genes that are significantly up- or down-regulated
-        in one group compared to the other. Statistical significance is determined using
-        the Wilcoxon rank-sum test with Benjamini-Hochberg FDR correction.
-        {run && ` Showing analysis ${run.id} (${run.method}).`}
+        in one group compared to the other.
+        {run && ` Showing analysis ${run.id}, tested with ${run.method}.`}
       </Typography>
 
       {/* One set of cuts for the whole tab. */}
