@@ -3,10 +3,12 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useMemo, useRef, useState } from "react";
 
+import { GenomeGenePanel } from "@/components/genome-gene-panel";
 import { GenomeGeneSearch } from "@/components/genome-gene-search";
 import { GenomePicker } from "@/components/genome-picker";
 import JBrowseClient from "@/components/jbrowse-client";
 import type { LoadedBrowserConfig } from "@/lib/jbrowse/bloom-genomes";
+import { DATASETS_PARAM, datasetsAddress, parseDatasetsParam, withShownDatasets } from "@/lib/jbrowse/browser-datasets";
 import {
   contigLengths,
   goToGene,
@@ -19,6 +21,7 @@ import {
 import { browserLink, genomeLink, type GenePlace } from "@/lib/jbrowse/gene-links";
 import { genomeChoices, viewsForGenome } from "@/lib/jbrowse/genome-choice";
 import { bloomTracks } from "@/lib/jbrowse/launch";
+import { selectedGene, type SelectedGene } from "@/lib/jbrowse/selected-gene";
 import { picksLink, type PicksPlan } from "@/lib/jbrowse/several-genes";
 
 const reason = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -31,7 +34,21 @@ export function GenomeBrowserView({ loaded, picks }: { loaded: LoadedBrowserConf
   const [problem, setProblem] = useState<string | null>(null);
   const [defaultGenome, setDefaultGenome] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
+  const [selected, setSelected] = useState<SelectedGene | null>(null);
+  // Read from the address once; the panel's picker changes it from then on.
+  const [datasetIds, setDatasetIds] = useState<number[]>(() =>
+    typeof window === "undefined" ? [] : parseDatasetsParam(new URLSearchParams(window.location.search).get(DATASETS_PARAM)),
+  );
   const choices = useMemo(() => genomeChoices(loaded), [loaded]);
+
+  const onSelect = useCallback(() => {
+    const next = selectedGene(session.current, loaded.bloomBuilds);
+    setSelected((now) => (now?.assembly === next?.assembly && now?.gene === next?.gene ? now : next));
+  }, [loaded.bloomBuilds]);
+  const onDatasetsChange = useCallback((ids: number[]) => {
+    setDatasetIds(ids);
+    window.history.replaceState(null, "", datasetsAddress(window.location.pathname + window.location.search, ids));
+  }, []);
 
   const refresh = useCallback(() => {
     const next = openAssemblies(session.current);
@@ -69,7 +86,7 @@ export function GenomeBrowserView({ loaded, picks }: { loaded: LoadedBrowserConf
       }
       try {
         await openPicks(session.current, assembly, places, bloomTracks(assembly));
-        window.history.replaceState(null, "", link);
+        window.history.replaceState(null, "", withShownDatasets(link, window.location.search));
       } catch (err) {
         console.error("[genome browser] opening picks", err);
         setProblem(`The picked genes could not be opened: ${reason(err)}`);
@@ -88,6 +105,7 @@ export function GenomeBrowserView({ loaded, picks }: { loaded: LoadedBrowserConf
         if (!views) throw new Error("its chromosomes could not be read.");
         replaceViews(s, assembly, views);
         setDefaultGenome(null);
+        setDatasetIds([]); // another version has its own datasets
         window.history.replaceState(null, "", genomeLink(assembly, views[views.length - 1].loc));
       } catch (err) {
         console.error("[genome browser] choosing a genome", err);
@@ -122,7 +140,16 @@ export function GenomeBrowserView({ loaded, picks }: { loaded: LoadedBrowserConf
         onSession={onSession}
         onChange={refresh}
         onDefaultOpened={setDefaultGenome}
+        onSelect={onSelect}
       />
+      {loaded.bloomGenomes.length > 0 && (
+        <GenomeGenePanel
+          selected={selected}
+          bloomBuilds={loaded.bloomBuilds}
+          datasetIds={datasetIds}
+          onDatasetsChange={onDatasetsChange}
+        />
+      )}
     </>
   );
 }

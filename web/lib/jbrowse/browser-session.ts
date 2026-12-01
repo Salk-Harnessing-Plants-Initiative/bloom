@@ -5,6 +5,7 @@ import type { GenePlace } from "./gene-links";
 import { picksView } from "./several-genes";
 
 export interface SessionView {
+  id?: string;
   type: string;
   assemblyNames?: string[];
   /** A new view's opening request, until it has opened. */
@@ -16,6 +17,9 @@ export interface SessionView {
 
 export interface BrowserSession {
   views: SessionView[];
+  /** What the member last clicked, e.g. a gene feature. */
+  selection?: unknown;
+  focusedViewId?: string;
   addView?: (type: string, snapshot: unknown) => unknown;
   removeView?: (view: SessionView) => void;
   assemblyManager?: {

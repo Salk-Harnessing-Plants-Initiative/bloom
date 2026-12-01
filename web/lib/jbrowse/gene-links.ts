@@ -53,9 +53,11 @@ export function genomeLink(assembly: string, loc: string): string {
   return `/app/jbrowse?genome=${encodeURIComponent(assembly)}&loc=${encodeURIComponent(loc)}`;
 }
 
-/** The browser opened on a genome version at a gene, which the page places from its ID or name. */
-export function geneInGenomeLink(assembly: string, gene: string): string {
-  return `/app/jbrowse?genome=${encodeURIComponent(assembly)}&loc=${encodeURIComponent(gene)}`;
+/** The browser opened on a genome version at a gene, which the page places from its ID or name,
+ * showing the single-cell dataset the link comes from when one is given. */
+export function geneInGenomeLink(assembly: string, gene: string, datasetId?: number): string {
+  const link = `/app/jbrowse?genome=${encodeURIComponent(assembly)}&loc=${encodeURIComponent(gene)}`;
+  return datasetId === undefined ? link : `${link}&datasets=${datasetId}`;
 }
 
 /** A location the browser reads as is (`contig:start..end`), not a gene to look up. */

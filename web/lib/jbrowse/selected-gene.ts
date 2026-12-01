@@ -1,0 +1,33 @@
+/** The Bloom gene a member clicked in JBrowse, read from the session's selection. */
+
+export interface SelectedGene {
+  assembly: string;
+  gene: string;
+}
+
+interface SelectionSession {
+  selection?: unknown;
+  focusedViewId?: string;
+  views: { id?: string; type: string; assemblyNames?: string[] }[];
+}
+
+const LINEAR = "LinearGenomeView";
+
+const isFeature = (v: unknown): v is { get: (key: string) => unknown } =>
+  typeof v === "object" && v !== null && typeof (v as { get?: unknown }).get === "function";
+
+/** The clicked feature's `gene_id` (Bloom's gene files carry it on genes, transcripts and their
+ * parts) in a Bloom genome: the focused view's genome, or the only one open. Null otherwise. */
+export function selectedGene(session: SelectionSession | null, bloomBuilds: Record<string, number>): SelectedGene | null {
+  const feature = session?.selection;
+  if (!session || !isFeature(feature)) return null;
+  const raw = feature.get("gene_id");
+  const gene = (Array.isArray(raw) ? raw[0] : raw);
+  if (typeof gene !== "string" || !gene.trim()) return null;
+
+  const linear = session.views.filter((v) => v.type === LINEAR);
+  const focused = linear.find((v) => v.id !== undefined && v.id === session.focusedViewId);
+  const genomes = [...new Set((focused ? [focused] : linear).flatMap((v) => v.assemblyNames ?? []))];
+  if (genomes.length !== 1 || bloomBuilds[genomes[0]] === undefined) return null;
+  return { assembly: genomes[0], gene: gene.trim() };
+}
