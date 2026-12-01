@@ -14,7 +14,8 @@ and this project uses [PEP 440](https://peps.python.org/pep-0440/) versioning
   result to a loaded dataset, from the file it was loaded from (checked by fingerprint). It
   takes each cluster against the rest, each against one cluster, or, with `--genotypes`, two
   genotypes within each cluster, checked against the block's own group and reference; a
-  cluster with no results is stored as not tested. A rerun continues a stopped load.
+  cluster whose column has no results is stored as not tested, and one with no column gets no
+  row. A rerun continues a stopped load.
 
 ### Fixed
 

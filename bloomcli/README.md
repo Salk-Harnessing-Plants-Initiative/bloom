@@ -554,9 +554,16 @@ bloomctl scrna hdf5 list --file myb41_transgene_load.h5ad -p staging # is this o
 
 A DE result is loaded by `hdf5 upload --de-key` (each cluster against the rest) or later by
 [`scrna de load`](#bloomctl-scrna-de-load) (against the rest, against one cluster, or two
-genotypes within each cluster). A genotype result's `params.group` and `params.reference`
-name its two genotypes as the dataset spells them, e.g. "pFACT nuclei of the same cluster"
-and "Col-0 nuclei of the same cluster". The checks below say what each part must satisfy.
+genotypes within each cluster). A genotype result must say which genotype is which in its
+`params`, spelled exactly as the dataset's genotypes are (capitals and hyphens included);
+without them the block is refused:
+
+| `params` field | Must contain | MYB41 example (`--genotypes pFACT Col-0`) |
+|---|---|---|
+| `group` | G1, the genotype tested | "pFACT nuclei of the same cluster" |
+| `reference` | G2, the genotype it is compared with | "Col-0 nuclei of the same cluster" |
+
+The checks below say what each part must satisfy.
 
 **Upload** stores the file and loads the dataset from it — its cells and each gene's counts —
 so the explorer can show them and colour them by any gene. It needs a writer or admin login, or the pipeline's (`bloom_workflows`).
@@ -813,6 +820,9 @@ The block is laid out as [the input file](#the-input-file) describes. Rules when
 - One block per call; each block becomes its own DE run.
 - `--genotypes G1 G2` must match the block's `group` and `reference` in that order; the wrong
   order or the wrong key is refused. The fold change is positive when higher in G1.
+- `group` and `reference` should name only their own genotype. A name inside a longer one
+  (`myb41` in "myb41 myb53 nuclei") still passes the check, so a double mutant's block could
+  load as `myb41`'s.
 - Run with `--dry-run` first and check the two genotype lines it prints.
 - A cluster whose column is all NaN (too few cells) is stored as not tested, with its cell
   counts; a cluster with no column gets no row.
