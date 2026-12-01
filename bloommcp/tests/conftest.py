@@ -22,7 +22,6 @@ _TMP = tempfile.mkdtemp(prefix="bloom_mcp_tests_")
 os.environ.setdefault("BLOOM_TRAITS_DIR", _TMP)
 os.environ.setdefault("BLOOM_OUTPUT_DIR", _TMP)
 os.environ.setdefault("BLOOM_PLOTS_DIR", _TMP)
-os.environ.setdefault("BLOOM_PLOTS_URL", "http://localhost/plots")
 
 
 # --- In-memory Supabase Storage boundary (Tier 2 adapter tests) ---------------
@@ -42,6 +41,7 @@ import pytest  # noqa: E402
 from bloom_mcp.data_access import (  # noqa: E402
     AmbiguousSourceSelectionError,
     FakeReader,
+    RecipeFrame,
     SourceInfo,
     SourcePinNotFoundError,
 )
@@ -192,6 +192,7 @@ class FakeSupabaseDB:
         # assert call counts (e.g. "one bulk call, not one per experiment")
         # without a separate spy/monkeypatch layer.
         self.rpc_calls: list[str] = []
+        self._extra_scans: list[dict] = []
 
     def seed_experiment(self, experiment_id: int, name: str) -> None:
         self.tables["cyl_experiments"].append({"id": experiment_id, "name": name})
@@ -220,8 +221,28 @@ class FakeSupabaseDB:
 
         if function_name == "list_experiment_trait_sources":
             return list(self._sources.get(experiment_id, []))
+        if function_name == "list_trait_recipes":
+            return self._list_trait_recipes(params)
+        if function_name == "get_trait_recipe_coverage":
+            return self._recipe_coverage(params)
         if function_name == "get_experiment_traits":
             rows = list(self._traits.get(experiment_id, []))
+            scan_ids = params.get("scan_ids_")
+            if scan_ids is not None:
+                rows = [r for r in rows if r["scan_id"] in set(scan_ids)]
+            recipe_key = params.get("recipe_key_")
+            if recipe_key is not None:
+                chosen = {
+                    sid: src
+                    for (sid, key), src in self._presence(experiment_id).items()
+                    if key == recipe_key
+                }
+                return [
+                    {**r, "recipe_key": recipe_key}
+                    for r in rows
+                    if r["scan_id"] in chosen
+                    and r.get("source_id") == chosen[r["scan_id"]]
+                ]
             source_id = params.get("source_id_")
             if source_id is not None:
                 rows = [r for r in rows if r.get("source_id") == source_id]
@@ -260,15 +281,119 @@ class FakeSupabaseDB:
                         # bloom#637: NULL for a pinned call (always live, no cache), a fixed
                         # ISO-8601 string otherwise (mirrors cyl_experiment_trait_counts.updated_at).
                         "n_traits_updated_at": (
-                            None if (source_id or run_id) else "2026-01-01T00:00:00+00:00"
+                            None
+                            if (source_id or run_id)
+                            else "2026-01-01T00:00:00+00:00"
                         ),
                     }
                 )
             return result
         raise AssertionError(f"unfaked RPC function: {function_name!r}")
 
+    # --- recipes (bloom#936) ------------------------------------------------
+    # A row's recipe: its source's seeded `recipe_key`, else `legacy:<source_id>`,
+    # else `unattributed` for a source-less row. Mirrors _cyl_trait_recipe_presence:
+    # per (scan, recipe), the highest source.
+
+    def _recipe_of(self, experiment_id, source_id) -> str:
+        if source_id is None:
+            return "unattributed"
+        for src in self._sources.get(experiment_id, []):
+            if src["source_id"] == source_id and src.get("recipe_key"):
+                return src["recipe_key"]
+        return f"legacy:{source_id}"
+
+    def _presence(self, experiment_id) -> dict:
+        best: dict = {}
+        for r in self._traits.get(experiment_id, []):
+            key = (r["scan_id"], self._recipe_of(experiment_id, r.get("source_id")))
+            src = r.get("source_id")
+            if key not in best or (src or -1) > (best[key] or -1):
+                best[key] = src
+        return best
+
+    def _experiment_of_params(self, params) -> int:
+        return params["experiment_ids_"][0]
+
+    def _list_trait_recipes(self, params) -> list[dict]:
+        eid = self._experiment_of_params(params)
+        scan_ids = params.get("scan_ids_")
+        per: dict = {}
+        for (sid, key), src in self._presence(eid).items():
+            if scan_ids is not None and sid not in set(scan_ids):
+                continue
+            entry = per.setdefault(key, {"scans": set(), "newest": None})
+            entry["scans"].add(sid)
+            if src is not None and (entry["newest"] is None or src > entry["newest"]):
+                entry["newest"] = src
+        return [
+            {
+                "recipe_key": key,
+                "recipe_kind": (
+                    "unattributed"
+                    if key == "unattributed"
+                    else "legacy" if key.startswith("legacy:") else "pipeline"
+                ),
+                "n_scans": len(v["scans"]),
+                "newest_source_id": v["newest"],
+            }
+            for key, v in per.items()
+        ]
+
+    def _recipe_coverage(self, params) -> list[dict]:
+        eid = self._experiment_of_params(params)
+        scan_ids = params.get("scan_ids_")
+        recipe_key = params.get("recipe_key_")
+        recipes_by_scan: dict = {}
+        for sid, key in self._presence(eid):
+            recipes_by_scan.setdefault(sid, set()).add(key)
+        all_scans = [
+            r["scan_id"] for r in self._scan_rows() if r["experiment_id"] == eid
+        ]
+        result = []
+        for sid in sorted(set(all_scans)):
+            if scan_ids is not None and sid not in set(scan_ids):
+                continue
+            keys = recipes_by_scan.get(sid, set())
+            if recipe_key in keys:
+                status = "included"
+            elif not keys:
+                status = "no_traits"
+            elif all(k.startswith("legacy:") or k == "unattributed" for k in keys):
+                status = "legacy_only"
+            else:
+                status = "other_recipe"
+            result.append(
+                {"scan_id": sid, "status": status, "available_recipes": sorted(keys)}
+            )
+        return result
+
+    def seed_scans(self, experiment_id: int, scans: list[dict]) -> None:
+        """Scans with no trait rows (they appear in cyl_scans_extended only)."""
+        self._extra_scans.extend({**s, "experiment_id": experiment_id} for s in scans)
+
+    def _scan_rows(self) -> list[dict]:
+        seen: dict = {}
+        for eid, rows in self._traits.items():
+            for r in rows:
+                seen.setdefault(
+                    r["scan_id"],
+                    {
+                        "scan_id": r["scan_id"],
+                        "plant_id": r["plant_id"],
+                        "qr_code": r.get("plant_qr_code"),
+                        "plant_age_days": r.get("plant_age_days"),
+                        "experiment_id": eid,
+                    },
+                )
+        for s in self._extra_scans:
+            seen.setdefault(s["scan_id"], s)
+        return list(seen.values())
+
     def get_postgrest_client(self) -> _FakePostgrestClient:
-        return _FakePostgrestClient(self.tables)
+        return _FakePostgrestClient(
+            {**self.tables, "cyl_scans_extended": self._scan_rows()}
+        )
 
 
 @pytest.fixture
@@ -361,7 +486,7 @@ class _MultiSourceFakeReader(FakeReader):
     consolidated here (#626 PR review).
     """
 
-    def __init__(self, source_ids, *, resolve_when_unpinned: bool = True):
+    def __init__(self, source_ids):
         super().__init__()
         self._sources = [
             SourceInfo(
@@ -369,12 +494,6 @@ class _MultiSourceFakeReader(FakeReader):
             )
             for sid in source_ids
         ]
-        # test_ports.py's raw-tier-forcing scenario needs an UNPINNED call to leave
-        # the cleaned-version resolution alone (no source touched) so it can prove
-        # version="latest" resolves the cleaned version today; every other caller
-        # needs an unpinned call to resolve "latest" so source_note /
-        # available_source_count populate the same way SupabaseReader's do.
-        self._resolve_when_unpinned = resolve_when_unpinned
 
     def list_sources(self, name):
         return list(self._sources)
@@ -407,19 +526,36 @@ class _MultiSourceFakeReader(FakeReader):
         require_clean=False,
         source_id=None,
         run_id=None,
+        recipe_key=None,
+        plant_age_days=None,
     ):
-        if source_id is not None or run_id is not None or self._resolve_when_unpinned:
+        # Only a source/run pin resolves a source: an unpinned read is a recipe
+        # read (bloom#936) and carries no resolved source.
+        if source_id is not None or run_id is not None:
             resolved = self.resolve_source(name, source_id=source_id, run_id=run_id)
         else:
             resolved = None
         frame = super().load_experiment(
-            name, version=version, require_clean=require_clean
+            name,
+            version=version,
+            require_clean=require_clean,
+            recipe_key=recipe_key,
+            plant_age_days=plant_age_days,
         )
         if resolved is not None:
+            frame = dataclasses.replace(frame, resolved_source=resolved)
+        elif frame.source == "raw" and recipe_key is None and self._sources:
+            # Mirrors SupabaseReader's unpinned recipe read for one-scan legacy
+            # sources: a tie on scans, so the newest recipe, the rest named.
+            ids = sorted(s.source_id for s in self._sources)
             frame = dataclasses.replace(
                 frame,
-                resolved_source=resolved,
-                available_source_count=len(self._sources),
+                recipe=RecipeFrame(
+                    recipe_key=f"legacy:{ids[-1]}",
+                    recipe_kind="legacy",
+                    n_scans=len(frame.df),
+                    other_recipes=tuple((f"legacy:{i}", 1) for i in ids[:-1]),
+                ),
             )
         return frame
 

@@ -104,6 +104,7 @@ from bloom_mcp.experiment_utils import (
     # touched again.
     fit_is_trustworthy,
 )
+from bloom_mcp.data_access.recipe_notes import analysis_notes
 from bloom_mcp.tools import _ports
 from bloom_mcp.tools._plots import call_with_figure_cleanup, close_figures
 from bloom_mcp.tools._qc_shared import _role_kwargs, _validate_trait_subset
@@ -522,6 +523,7 @@ def remove_outliers(
             provenance=provenance,
             user_label=params.user_label,
             source=frame.resolved_source,
+            recipe=frame.recipe,
         )
         outputs: dict[str, str] = {
             CLEANED_CSV_NAME: CLEANED_CSV_NAME,
@@ -554,6 +556,7 @@ def remove_outliers(
     return RemoveOutliersResult(
         experiment=params.experiment,
         source=frame.source,
+        data_notes=analysis_notes(frame, warn_mixed_ages=False),
         method=str(report.get("method", params.method)),
         n_input_samples=n_input,
         n_outliers=n_outliers,

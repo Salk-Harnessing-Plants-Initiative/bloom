@@ -1443,12 +1443,11 @@ def test_source_pinning_unsupported_on_fakereader_surfaces_as_bloommcperror(
         _run(source_id=7)
 
 
-def test_multi_source_experiment_with_no_pin_gets_an_advisory_note(multi_source_ports):
+def test_unpinned_read_names_the_recipe_in_the_note(multi_source_ports):
     result = _run(min_samples_per_trait=1, max_nans_per_trait=1.0)
     assert result.source_note is not None
-    assert "3 sources" in result.source_note
-    assert "core_list_experiment_sources" in result.source_note
-    assert "11" in result.source_note  # the resolved (max) source_id
+    assert "Recipe legacy:11" in result.source_note
+    assert "core_list_experiment_recipes" in result.source_note
 
 
 def test_single_source_experiment_gets_no_advisory_note(injected_ports):

@@ -69,11 +69,12 @@ from typing import Optional
 
 from pydantic import BaseModel, Field
 from sleap_roots_analyze import clean_traits_for_analysis
+from sleap_roots_analyze.data_utils import convert_to_json_serializable
 
 from bloom_mcp.contract import BloomMCPError, OutputLink, Provenance, as_mcp_tool
 from bloom_mcp.data_access import ExperimentReadError
 from bloom_mcp.data_access.columns import resolve_columns, run_input_validation
-from sleap_roots_analyze.data_utils import convert_to_json_serializable
+from bloom_mcp.data_access.recipe_notes import load_note
 from bloom_mcp.experiment_utils import CLEANED_CSV_NAME, QC_TOOL_CLASS
 from bloom_mcp.result_store import CommitFailedError, ManifestReadError
 from bloom_mcp.tools import _ports
@@ -85,6 +86,7 @@ from bloom_mcp.tools._qc_shared import (
     _CANONICAL_MIN_SAMPLES_PER_TRAIT,
     _validate_trait_subset,
 )
+from bloom_mcp.tools._raw_read_fields import plant_age_days_field, recipe_key_field
 
 # Placeholder used in error messages on the csv_content path, where there is no
 # experiment name to interpolate (see QC Clean Enforces Mutually Exclusive Input
@@ -189,17 +191,20 @@ class QCCleanParams(BaseModel):
     )
     source_id: Optional[int] = Field(
         default=None,
-        description="Pin cleaning to a specific raw DB source (see "
-        "core_list_experiment_sources). Omit to use the latest source, same as "
-        "today. Mutually exclusive with run_id. Not applicable to csv_content.",
+        description="Pin cleaning to one raw DB source (see "
+        "core_list_experiment_sources). Omit to load by recipe (recipe_key). "
+        "Mutually exclusive with run_id and recipe_key. Not applicable to "
+        "csv_content.",
     )
     run_id: Optional[str] = Field(
         default=None,
-        description="Pin cleaning to a specific raw DB source by its pipeline "
-        "run id (see core_list_experiment_sources). Omit to use the latest "
-        "source, same as today. Mutually exclusive with source_id. Not "
+        description="Pin cleaning to one raw DB source by its pipeline run id "
+        "(see core_list_experiment_sources). Omit to load by recipe "
+        "(recipe_key). Mutually exclusive with source_id and recipe_key. Not "
         "applicable to csv_content.",
     )
+    recipe_key: Optional[str] = recipe_key_field(with_source_pins=True)
+    plant_age_days: Optional[int] = plant_age_days_field()
 
     # NOTE: the exactly-one-of-experiment/csv_content rule is enforced in the tool
     # body (qc_clean's first lines), not here as a @model_validator. A validator's
@@ -266,11 +271,9 @@ class QCCleanResult(BaseModel):
     source_note: Optional[str] = Field(
         default=None,
         description=(
-            "Advisory populated only when the experiment has more than one known "
-            "raw source and neither source_id nor run_id was given: names the "
-            "source actually used and points to core_list_experiment_sources to "
-            "choose a different one. None when a pin was given, when the "
-            "experiment has zero or one source, or on the csv_content path."
+            "What the raw read used: the recipe (or pinned source), its scan "
+            "count, the scans left out and why, other recipes, and the plant "
+            "ages. None when there is nothing to report."
         ),
     )
 
@@ -314,17 +317,23 @@ def qc_clean(params: QCCleanParams, *, provenance: Provenance) -> QCCleanResult:
     # checked here, not via a @model_validator, for the same reason documented in
     # the NOTE on QCCleanParams: a validator's raised ValueError loses this specific
     # message to the contract layer's generic "(<root>: value_error)" text.
-    if is_inline and (params.source_id is not None or params.run_id is not None):
+    raw_pins = (
+        params.source_id,
+        params.run_id,
+        params.recipe_key,
+        params.plant_age_days,
+    )
+    if is_inline and any(p is not None for p in raw_pins):
         raise BloomMCPError(
             code="invalid_input",
             message=(
-                "source_id/run_id cannot be used with csv_content: a source pin "
-                "only applies to a registered experiment's raw DB-backed read, "
-                "and csv_content bypasses that read entirely."
+                "source_id/run_id/recipe_key/plant_age_days cannot be used with "
+                "csv_content: they only apply to a registered experiment's raw "
+                "DB-backed read, and csv_content bypasses that read entirely."
             ),
             remedy=(
-                "Omit source_id/run_id when using csv_content, or supply "
-                "experiment instead of csv_content to pin a source."
+                "Omit source_id/run_id/recipe_key/plant_age_days when using "
+                "csv_content, or supply experiment instead of csv_content."
             ),
         )
 
@@ -345,27 +354,10 @@ def qc_clean(params: QCCleanParams, *, provenance: Provenance) -> QCCleanResult:
             version="raw",
             source_id=params.source_id,
             run_id=params.run_id,
+            recipe_key=params.recipe_key,
+            plant_age_days=params.plant_age_days,
         )
-        # #626: when neither source_id nor run_id was given and the experiment has
-        # more than one known source, say so explicitly rather than silently
-        # resolving "latest" — an agent that hasn't already discovered the sources
-        # should still learn there was a choice to make. Reads frame.available_source_count
-        # (stamped from the SAME resolution load_experiment already performed) rather than
-        # a fresh reader.list_sources call — that would be a redundant DB round-trip with a
-        # TOCTOU window against the read above.
-        if (
-            params.source_id is None
-            and params.run_id is None
-            and frame.available_source_count is not None
-            and frame.available_source_count > 1
-            and frame.resolved_source is not None
-        ):
-            source_note = (
-                f"{frame.available_source_count} sources available for "
-                f"{params.experiment!r}; used latest "
-                f"(source_id={frame.resolved_source.source_id}). Call "
-                "core_list_experiment_sources to choose a different one."
-            )
+        source_note = load_note(frame.recipe)
 
     # B-4: the same column cannot serve as both genotype label and sample identifier.
     if (
@@ -677,6 +669,7 @@ def qc_clean(params: QCCleanParams, *, provenance: Provenance) -> QCCleanResult:
             user_label=params.user_label,
             source_csv=_ports.raw_source_for(params.experiment),
             source=frame.resolved_source,
+            recipe=frame.recipe,
         )
         cleaned_df.to_csv(run.staging_dir / CLEANED_CSV_NAME, index=False)
         (run.staging_dir / _LOG_NAME).write_text(
