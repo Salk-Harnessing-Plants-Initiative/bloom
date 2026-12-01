@@ -74,6 +74,7 @@ from bloom_mcp.data_access import (
     ExperimentReadError,
 )
 from bloom_mcp.result_store import CommitFailedError, ManifestReadError
+from bloom_mcp.data_access.recipe_notes import analysis_notes
 from bloom_mcp.tools import _ports
 from bloom_mcp.tools._consumer_utils import _build_output_frame, snapshot_frame
 from bloom_mcp.tools._plots import (
@@ -682,6 +683,7 @@ def umap_analysis(
                 user_label=params.user_label,
                 source_csv=source_snapshot,
                 source=frame.resolved_source,
+                recipe=frame.recipe,
             )
             _build_output_frame(frame, embedding_df).to_csv(
                 run.staging_dir / _EMBEDDING_NAME, index=False
@@ -702,6 +704,7 @@ def umap_analysis(
     return UMAPAnalysisResult(
         experiment=params.experiment,
         source=frame.source,
+        data_notes=analysis_notes(frame, warn_mixed_ages=True),
         n_samples=umap.n_samples,
         n_features=len(umap.feature_names),
         n_components=umap.n_components,

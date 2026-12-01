@@ -8,6 +8,7 @@ adapter). Always-included in the agent's tool set.
 from typing import Optional
 
 from bloom_mcp.tools import _ports
+from bloom_mcp.tools._raw_read_fields import PlantAgeArg, RecipeKeyArg
 
 _load_data = _ports.load_frame
 
@@ -16,6 +17,8 @@ def load_experiment_data(
     filename: str,
     source_id: Optional[int] = None,
     run_id: Optional[str] = None,
+    recipe_key: RecipeKeyArg = None,
+    plant_age_days: PlantAgeArg = None,
 ) -> str:
     """Load one experiment and show a summary of its contents.
 
@@ -29,14 +32,23 @@ def load_experiment_data(
             basename. Named `filename` for backward compatibility with
             callers that predate the Tier-2 database read path (#551).
         source_id: pin the summary to a specific raw DB source (see
-            core_list_experiment_sources). Omit to use the latest source,
-            same as today. Mutually exclusive with run_id.
+            core_list_experiment_sources). Mutually exclusive with run_id and
+            recipe_key.
         run_id: pin the summary to a specific raw DB source by its pipeline
-            run id (see core_list_experiment_sources). Omit to use the latest
-            source, same as today. Mutually exclusive with source_id.
+            run id (see core_list_experiment_sources). Mutually exclusive with
+            source_id and recipe_key.
+        recipe_key: load the scans computed with this trait recipe (see
+            core_list_experiment_recipes). Omit to use the recipe covering the
+            most scans.
+        plant_age_days: load only scans at this plant age. Needed when plants
+            were scanned at more than one age.
     """
     df, trait_cols, config, source = _load_data(
-        filename, source_id=source_id, run_id=run_id
+        filename,
+        source_id=source_id,
+        run_id=run_id,
+        recipe_key=recipe_key,
+        plant_age_days=plant_age_days,
     )
     if df is None:
         return source  # error string
@@ -50,26 +62,8 @@ def load_experiment_data(
         f"  Samples: {n_samples}",
     ]
 
-    # #626: when neither source_id nor run_id was given and the experiment has
-    # more than one known source, say so explicitly rather than silently
-    # resolving "latest" — mirrors qc_clean's source_note. Reads the count/id
-    # _load_data already resolved (see _ports.load_frame) rather than a fresh
-    # reader.list_sources call.
-    available = config.get("available_source_count")
-    resolved_source_id = config.get("resolved_source_id")
-    if (
-        source_id is None
-        and run_id is None
-        and available is not None
-        and available > 1
-        and resolved_source_id is not None
-    ):
-        lines.append(
-            f"  Note: {available} sources available for {filename!r}; used "
-            f"latest (source_id={resolved_source_id}). Call "
-            "core_list_experiment_sources to choose a different one."
-        )
-
+    if config.get("recipe_note"):
+        lines.append(f"  Note: {config['recipe_note']}")
     if genotype_col and genotype_col in df.columns:
         lines.append(
             f"  Genotypes: {df[genotype_col].nunique()} (column: {genotype_col})"

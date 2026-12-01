@@ -52,10 +52,12 @@ from sleap_roots_analyze.visualization import (
 
 from bloom_mcp.contract import Provenance, RunLinks, as_mcp_tool
 from bloom_mcp.data_access import ExperimentReadError
+from bloom_mcp.data_access.recipe_notes import load_note
 from bloom_mcp.result_store import CommitFailedError, ManifestReadError
 from bloom_mcp.tools import _ports
 from bloom_mcp.tools._plots import FIGURE_REGISTRY_LOCK, call_with_figure_cleanup
 from bloom_mcp.tools._qc_shared import _validate_experiment_name
+from bloom_mcp.tools._raw_read_fields import plant_age_days_field, recipe_key_field
 
 from ._viz_shared import TRAIT_BATCH_THRESHOLD, resolve_trait_columns
 
@@ -89,6 +91,8 @@ class PlotTraitHistogramsParams(BaseModel):
         default=None,
         description="Optional slug appended to the version directory name.",
     )
+    recipe_key: Optional[str] = recipe_key_field()
+    plant_age_days: Optional[int] = plant_age_days_field()
 
 
 class PlotTraitHistogramsResult(RunLinks):
@@ -131,7 +135,12 @@ def plot_trait_histograms(
 
     _validate_experiment_name(params.experiment)
 
-    frame = reader.load_experiment(params.experiment, version="raw")
+    frame = reader.load_experiment(
+        params.experiment,
+        version="raw",
+        recipe_key=params.recipe_key,
+        plant_age_days=params.plant_age_days,
+    )
     trait_cols = resolve_trait_columns(frame, params.trait_columns, params.experiment)
     batched = len(trait_cols) > TRAIT_BATCH_THRESHOLD
 
@@ -148,6 +157,7 @@ def plot_trait_histograms(
         user_label=params.user_label,
         source_csv=_ports.raw_source_for(params.experiment),
         source=frame.resolved_source,
+        recipe=frame.recipe,
     )
     figures: list = []
     try:
@@ -201,6 +211,7 @@ def plot_trait_histograms(
     return PlotTraitHistogramsResult(
         experiment=params.experiment,
         source=frame.source,
+        data_notes=[n for n in [load_note(frame.recipe)] if n],
         n_traits_plotted=len(trait_cols),
         batched=batched,
         n_pages=len(figures),

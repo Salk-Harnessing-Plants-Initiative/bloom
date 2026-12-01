@@ -44,6 +44,7 @@ from ._artifacts import (
 )
 from ._locks import KeyedLock
 from .ports import (
+    provenance_with_source,
     CommitFailedError,
     CorruptRunLinksError,
     ManifestIncompatibleError,
@@ -57,7 +58,7 @@ from .ports import (
 
 if TYPE_CHECKING:
     from bloom_mcp.contract.provenance import Provenance
-    from bloom_mcp.data_access import SourceInfo
+    from bloom_mcp.data_access import RecipeFrame, SourceInfo
 
 logger = logging.getLogger(__name__)
 
@@ -182,14 +183,9 @@ class SupabaseResultStore:
         user_label: Optional[str] = None,
         source_csv: Optional[Path] = None,
         source: Optional["SourceInfo"] = None,
+        recipe: Optional["RecipeFrame"] = None,
     ) -> RunHandle:
-        if source is not None:
-            provenance = provenance.model_copy(
-                update={
-                    "source_id": source.source_id,
-                    "source_name": source.source_name,
-                }
-            )
+        provenance = provenance_with_source(provenance, source, recipe)
         adir = AnalysisDir(self._output_root, experiment, tool_class)
         # Single-writer assumption (see _WIKI/BLOOMMCP/storage-workflow.md):
         # version_id is allocated from the current manifest now and the manifest

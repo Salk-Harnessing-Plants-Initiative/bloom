@@ -43,6 +43,7 @@ _EXPECTED_FIELDS = {
     "manifest_path",
     "outputs",
     "output_links",
+    "data_notes",
 }
 
 
@@ -275,6 +276,6 @@ def test_remove_outliers_result_run_link_fields_appear_first_in_model_dump():
     keys = list(result.model_dump().keys())
     run_link_positions = [keys.index(f) for f in _EXPECTED_FIELDS]
     tool_specific_positions = [keys.index("experiment"), keys.index("n_outliers")]
-    assert max(run_link_positions) < min(tool_specific_positions), (
-        "RunLinks fields must precede tool-specific fields in model_dump() key order"
-    )
+    assert max(run_link_positions) < min(
+        tool_specific_positions
+    ), "RunLinks fields must precede tool-specific fields in model_dump() key order"

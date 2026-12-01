@@ -84,7 +84,9 @@ def test_each_cluster_is_compared_with_the_rest_with_its_size():
 
 @pytest.mark.parametrize("method,name", [
     ("wilcoxon", "scanpy-wilcoxon-one-vs-rest"),
+    ("t-test", "scanpy-t-test-one-vs-rest"),
     ("t-test_overestim_var", "scanpy-t-test_overestim_var-one-vs-rest"),
+    ("logreg", "scanpy-logreg-one-vs-rest"),
     ("negative binomial GLM, Wald test", "negative binomial GLM, Wald test-one-vs-rest"),
     (None, "unknown-one-vs-rest"),
     ("  ", "unknown-one-vs-rest"),
@@ -93,6 +95,18 @@ def test_only_scanpys_own_methods_are_named_scanpy(method, name):
     stored = _stored()
     stored["params"]["method"] = method
     assert _de._result(stored, "de", "leiden", CELLS).method == name
+
+
+@pytest.mark.parametrize("method,params_hash", [
+    ("wilcoxon", "1ab4bd5968f2a2b4d98f71d35b10d418100ef8b3878838f2dff539e8e1922f15"),
+    ("t-test", "03d6e475117f2ed412d63fe0137087cac8c8194d245850b26757a57b58e1a368"),
+    ("logreg", "93bc95a7786f70e7337939c7ba5e03d15175707231c49004141fcb5540f848ca"),
+])
+def test_a_scanpy_run_keeps_the_hash_already_loaded_runs_have(method, params_hash):
+    # Hashes from the code before scanpy- was limited to scanpy's methods; a resume finds them.
+    stored = _stored()
+    stored["params"]["method"] = method
+    assert _de._result(stored, "de", "leiden", CELLS).params_hash == params_hash
 
 
 def test_gene_values_are_stored_as_the_table_takes_them():
