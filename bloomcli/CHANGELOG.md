@@ -8,6 +8,8 @@ and this project uses [PEP 440](https://peps.python.org/pep-0440/) versioning
 
 ## [Unreleased]
 
+## [0.1.0a21] - 2026-12-01 — download one wave; load genotype DE
+
 ### Added
 
 - `scrna de load <dataset> <file> --key KEY [--genotypes G1 G2]` adds a differential expression
@@ -19,7 +21,8 @@ and this project uses [PEP 440](https://peps.python.org/pep-0440/) versioning
 - `cyl waves list` shows an experiment's waves with each wave's number, name and scan count
   (`--experiment-id`, or `--experiment-name` with `--species`; table, `--output csv|json`). Counts
   use `cyl download`'s default age window (0–1000 days), so they match what a wave download
-  fetches; scans with no recorded plant age are in neither.
+  fetches; scans with no recorded plant age are not counted, and a download without
+  `--plant-qr-code` leaves them out.
 - `cyl download --wave-number N` downloads one wave. It works with the age window or with
   `--plant-qr-code`, and is refused with `--scan-id`. The wave is recorded with the download, so a
   folder filled for one wave refuses another wave or a whole-experiment run. A folder made with
