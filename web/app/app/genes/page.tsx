@@ -6,6 +6,7 @@ import {
 } from "@/lib/supabase/server";
 import { createClientSupabaseClient } from "@/lib/supabase/client";
 import { BloomGenomeLinks, useGenesEverywhere } from "@/components/gene-links";
+import { linkedCandidate } from "@/lib/jbrowse/gene-candidate";
 
 
 import "./styles.css";
@@ -820,6 +821,12 @@ export default function Genes() {
   
   useEffect(() => {
     getGeneCandidates().then((data) => setGeneCandidates(data));
+  }, []);
+
+  // A link from the genome browser (`?gene=`) opens on that candidate.
+  useEffect(() => {
+    const gene = linkedCandidate(window.location.search);
+    if (gene) setSearchQuery(gene);
   }, []);
 
   useEffect(()=>{
