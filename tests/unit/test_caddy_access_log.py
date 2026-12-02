@@ -110,9 +110,9 @@ def test_nothing_turns_redaction_or_access_logging_off():
         "log_credentials",
         "log_skip",
         "skip_log",
-        "exclude http.log.access",
     ):
         assert directive not in caddyfile, directive
+    assert not re.search(r"exclude\s+http\.log\.access", caddyfile)
 
 
 def test_tunnel_entrance_is_not_logged():
