@@ -34,3 +34,7 @@ export function selectedGene(session: SelectionSession | null, bloomBuilds: Reco
   if (genomes.length !== 1 || bloomBuilds[genomes[0]] === undefined) return null;
   return { assembly: genomes[0], gene: gene.trim() };
 }
+
+/** How far to scroll so the gene panel, `top` pixels below the screen's top, starts no lower than
+ * halfway down the screen; 0 when it already does. */
+export const panelScroll = (top: number, screenHeight: number) => Math.max(0, Math.round(top - screenHeight / 2));

@@ -101,6 +101,16 @@ describe("GenomeGenePanel", () => {
     expect(screen.queryByRole("link", { name: "Genes page" })).toBeNull();
   });
 
+  it("lists clusters in numeric order, cells in no cluster last, and an ID that is its own name once", async () => {
+    setUp();
+    const row = (cluster_id: string | null, ordinal: number | null) => ({ ...ROWS.rows[0], ordinal, cluster_id, name: cluster_id });
+    datasetExpression.mockResolvedValue({ ...ROWS, rows: [row("c0", 0), row("c1", 1), row("c10", 2), row("c2", 3), row(null, null)] });
+    show();
+    await screen.findByText("c10");
+    const labels = screen.getAllByRole("row").slice(1).map((r) => r.querySelector("td")!.textContent);
+    expect(labels).toEqual(["c0", "c1", "c2", "c10", "No cluster"]);
+  });
+
   it("shows a candidate's status, linked to the Genes page", async () => {
     setUp({ candidate: { gene: "AT1G01010.TAIR10", status: "Validated", category: "Root depth" } });
     show();

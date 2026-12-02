@@ -23,7 +23,15 @@ const BUTTON = "rounded border border-stone-300 px-2 py-0.5 hover:bg-stone-50 di
 const reason = (err: unknown) => (err instanceof Error ? err.message : String(err));
 const percent = (share: number) => `${(share * 100).toFixed(1)}%`;
 const clusterLabel = (row: ClusterRow) =>
-  row.ordinal === null ? "No cluster" : row.name ? `${row.cluster_id} · ${row.name}` : row.cluster_id;
+  row.ordinal === null ? "No cluster" : row.name && row.name !== row.cluster_id ? `${row.cluster_id} · ${row.name}` : row.cluster_id;
+const byNumber = new Intl.Collator(undefined, { numeric: true });
+/** Clusters by ID with numbers in numeric order (c2 before c10), cells in no cluster last. */
+export const clusterOrder = (rows: readonly ClusterRow[]) =>
+  [...rows].sort((a, b) =>
+    a.cluster_id === null || b.cluster_id === null
+      ? Number(a.cluster_id === null) - Number(b.cluster_id === null)
+      : byNumber.compare(a.cluster_id, b.cluster_id),
+  );
 
 type Loading<T> = { state: "loading" } | { state: "done"; value: T } | { state: "failed"; message: string };
 
@@ -248,7 +256,7 @@ function DatasetTable({
             </tr>
           </thead>
           <tbody>
-            {expression.rows.map((row) => (
+            {clusterOrder(expression.rows).map((row) => (
               <tr key={row.ordinal ?? "none"}>
                 <td className="pr-3">{clusterLabel(row)}</td>
                 <td className="pr-3 text-right tabular-nums">{row.cells.toLocaleString()}</td>
