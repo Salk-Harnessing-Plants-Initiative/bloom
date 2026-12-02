@@ -61,7 +61,7 @@ def dashboard_auth():
     return {"Authorization": f"Basic {token}"}
 
 
-@pytest.fixture
+@pytest.fixture(scope="session")
 def base_url():
     return BASE_URL
 
