@@ -39,6 +39,12 @@ services:
     build:
       context: ./caddy
     restart: unless-stopped
+    # The access log writes one line per request; cap it at 5 x 50 MB.
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "5"
     security_opt:
       - no-new-privileges:true
     cap_drop:

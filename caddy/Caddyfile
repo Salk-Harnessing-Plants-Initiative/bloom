@@ -106,6 +106,25 @@
 	# Only the tunnel entrance may set this; bloommcp trusts a token only with it.
 	request_header -X-Bloom-Tunnel
 
+	# One JSON line per request (arrival time, status, duration) on stdout.
+	# Caddy redacts Authorization and Cookie itself; credentials sent in query
+	# strings or the apikey header are redacted here.
+	log {
+		output stdout
+		format filter {
+			wrap json
+			request>uri query {
+				replace token REDACTED
+				replace token_hash REDACTED
+				replace apikey REDACTED
+				replace access_token REDACTED
+				replace refresh_token REDACTED
+				replace code REDACTED
+			}
+			request>headers>Apikey replace REDACTED
+		}
+	}
+
 	# Compress these text types only; event streams are left out because encode holds headers until the first body byte.
 	encode zstd gzip {
 		match {
