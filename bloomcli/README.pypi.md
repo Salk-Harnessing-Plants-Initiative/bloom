@@ -125,7 +125,7 @@ the run stopped early (for example, the disk filled up), the summary line ends w
 | -------------------------------- | ------------------------------------------------------------------------------------- |
 | `cyl experiments list`           | List experiments (species · name · id); filter with `--species NAME` or `--species-menu` |
 | `cyl accessions list`            | Accessions in an experiment (`--experiment-id`, or pick from a menu)                  |
-| `cyl waves list`                 | Waves in an experiment with scan counts (`--experiment-id` or `--experiment-name`)    |
+| `cyl waves list`                 | Waves in an experiment with scan counts (`--experiment-id` or `--experiment-name`); a wave with no number can't be downloaded    |
 | `cyl accessions sample-counts`   | Plant count per accession/species (`--species NAME`, or `--species-menu`)             |
 | `cyl datasets list` / `get`      | List trait datasets (`--experiment` menu) / show one dataset's traits                 |
 | `cyl datasets create`            | Create a trait dataset *(needs write access)*                                         |
