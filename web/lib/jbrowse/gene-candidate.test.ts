@@ -13,6 +13,9 @@ describe("readCandidate", () => {
     expect(await readCandidate(supabase, "AT1G01010")).toEqual(BY_SHORT_ID);
     expect(queries.map((q) => q.target)).toEqual(["gene_candidates", "gene_candidates"]);
     for (const q of queries) expect(called(q.calls, "is", "deleted_at", null)).toBe(true);
+    // An inner join, so only candidates whose gene has this short ID come back, not every candidate.
+    const shortIdQuery = queries.find((q) => viaShortId(q.calls))!;
+    expect(called(shortIdQuery.calls, "select", "gene, status, category, genes!inner(short_id)")).toBe(true);
   });
 
   it("else the candidate whose own gene key is the selected gene, as the Genes page links them", async () => {
