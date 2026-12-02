@@ -92,6 +92,12 @@ def _check_direction(key: str, params: dict, first: str, second: str,
         raise LoadError(f"uns[{key!r}] doesn't describe its group (no params group), so which "
                         "genotype its fold changes follow can't be checked")
     says = f"uns[{key!r}] compares {visible(group)!r} with {visible(reference)!r}"
+    for side, text in (("group", group), ("reference", reference)):
+        several = _genotypes_named(text, present)
+        if len(several) > 1:
+            raise LoadError(f"uns[{key!r}]'s {side} {visible(text)!r} names more than one "
+                            f"genotype ({listed(map(visible, several))}), so which one it is "
+                            "can't be checked; each of group and reference must name one")
     named = (_genotype_named(group, present), _genotype_named(reference, present))
     if named == (second, first):
         raise LoadError(f"{says}; the order is the other way round: --genotypes "
@@ -102,14 +108,16 @@ def _check_direction(key: str, params: dict, first: str, second: str,
 
 
 def _genotype_named(text: str, present: list[str]) -> str | None:
-    """The one recorded genotype `text` names, or None if it names none or several.
+    """The one recorded genotype `text` names, or None if it names none or several."""
+    named = _genotypes_named(text, present)
+    return named[0] if len(named) == 1 else None
 
-    A genotype named only inside a longer one it also names doesn't count: "myb41 myb53 nuclei"
-    names "myb41 myb53", not "myb41".
-    """
+
+def _genotypes_named(text: str, present: list[str]) -> list[str]:
+    """The recorded genotypes `text` names, leaving out any it names only inside a longer one:
+    "myb41 myb53 nuclei" names "myb41 myb53", not "myb41"."""
     hits = [g for g in present if _names(text, g)]
-    longest = [g for g in hits if not any(o != g and _names(o, g) for o in hits)]
-    return longest[0] if len(longest) == 1 else None
+    return [g for g in hits if not any(o != g and _names(o, g) for o in hits)]
 
 
 def _names(text: str, genotype: str) -> bool:

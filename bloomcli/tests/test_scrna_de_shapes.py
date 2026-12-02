@@ -183,6 +183,13 @@ def test_a_phrase_naming_two_unrelated_genotypes_is_refused_both_ways():
             _de_shapes.from_block(block, "de_x", "leiden", cells, order)
 
 
+def test_a_group_naming_two_genotypes_is_refused_even_when_the_reference_is_clear():
+    cells = {**CELLS, "genotypes": ["Col-0", "pFACT", "pHORST", "Col-0", "pFACT", "pHORST"]}
+    block = _genotype_block(group="pFACT and pHORST nuclei", reference="Col-0 nuclei")
+    with pytest.raises(LoadError, match=r"group .*names more than one genotype \(pFACT, pHORST\)"):
+        _de_shapes.from_block(block, "de_x", "leiden", cells, ("pFACT", "Col-0"))
+
+
 def test_a_block_that_doesnt_describe_its_group_is_refused():
     stored = _genotype_block()
     del stored["params"]["group"]

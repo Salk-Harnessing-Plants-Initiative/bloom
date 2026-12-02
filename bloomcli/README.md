@@ -839,9 +839,9 @@ The block is laid out as [the input file](#the-input-file) describes. Rules when
 - One block per call; each block becomes its own DE run.
 - `--genotypes G1 G2` must match the block's `group` and `reference` in that order; the wrong
   order or the wrong key is refused. The fold change is positive when higher in G1.
-- `group` and `reference` should name only their own genotype. A name inside a longer one
-  (`myb41` in "myb41 myb53 nuclei") still passes the check, so a double mutant's block could
-  load as `myb41`'s.
+- `group` and `reference` must each name one recorded genotype, spelled as in the cells. A
+  name inside a longer recorded one counts as the longer one ("myb41 myb53 nuclei" is
+  `myb41 myb53`, not `myb41`), and a phrase naming two genotypes is refused.
 - Run with `--dry-run` first and check the two genotype lines it prints.
 - A cluster whose column is all NaN (too few cells) is stored as not tested, with its cell
   counts; a cluster with no column gets no row.
