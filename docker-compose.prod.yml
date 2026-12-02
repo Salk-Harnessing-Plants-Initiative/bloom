@@ -39,6 +39,15 @@ services:
     build:
       context: ./caddy
     restart: unless-stopped
+    # The access log writes one line per request; cap it at 5 x 50 MB.
+    # non-blocking: if dockerd stops reading, log lines are dropped instead of requests stalling.
+    logging:
+      driver: json-file
+      options:
+        mode: non-blocking
+        max-buffer-size: "4m"
+        max-size: "50m"
+        max-file: "5"
     security_opt:
       - no-new-privileges:true
     cap_drop:
