@@ -136,6 +136,53 @@ def test_a_genotype_is_matched_as_a_whole_word():
     assert result.comparisons[0].contrast == "Col-0_vs_pFACT"
 
 
+# A dataset with a single and a double mutant: "myb41" is a whole word inside "myb41 myb53".
+NESTED = {**CELLS, "genotypes": ["WT", "myb41", "myb41 myb53", "WT", "myb41 myb53", "myb41"]}
+
+
+def _nested(group, reference, genotypes):
+    block = _genotype_block(group=group, reference=reference)
+    return _de_shapes.from_block(block, "de_x", "leiden", NESTED, genotypes)
+
+
+def test_a_genotype_inside_a_longer_recorded_genotype_is_not_its_group():
+    with pytest.raises(LoadError, match="not 'myb41' with 'WT'"):
+        _nested("myb41 myb53 nuclei", "WT nuclei", ("myb41", "WT"))
+    result = _nested("myb41 myb53 nuclei", "WT nuclei", ("myb41 myb53", "WT"))
+    assert result.comparisons[0].contrast == "myb41 myb53_vs_WT"
+
+
+def test_the_shorter_genotype_still_loads_its_own_block():
+    result = _nested("myb41 nuclei", "WT nuclei", ("myb41", "WT"))
+    assert result.comparisons[0].contrast == "myb41_vs_WT"
+
+
+def test_a_genotype_inside_a_longer_one_is_not_the_reference_either():
+    with pytest.raises(LoadError, match="not 'WT' with 'myb41'"):
+        _nested("WT nuclei", "myb41 myb53 nuclei", ("WT", "myb41"))
+
+
+def test_dot_and_colon_edges_follow_the_longest_genotype_too():
+    cells = {**CELLS, "genotypes": ["WT", "MYB41", "35S:MYB41", "WT", "MYB41.1", "MYB41"]}
+    for group in ("35S:MYB41 nuclei", "MYB41.1 nuclei"):
+        block = _genotype_block(group=group, reference="WT nuclei")
+        with pytest.raises(LoadError, match="not 'MYB41' with 'WT'"):
+            _de_shapes.from_block(block, "de_x", "leiden", cells, ("MYB41", "WT"))
+
+
+def test_a_swap_is_still_named_with_nested_genotypes():
+    with pytest.raises(LoadError, match="other way round: --genotypes myb41 myb53 WT"):
+        _nested("myb41 myb53 nuclei", "WT nuclei", ("WT", "myb41 myb53"))
+
+
+def test_a_phrase_naming_two_unrelated_genotypes_is_refused_both_ways():
+    cells = {**CELLS, "genotypes": ["Col-0", "pFACT", "pFACT", "Col-0", "pFACT", "Col-0"]}
+    block = _genotype_block(group="pFACT (vs Col-0)", reference="Col-0 (vs pFACT)")
+    for order in (("pFACT", "Col-0"), ("Col-0", "pFACT")):
+        with pytest.raises(LoadError):
+            _de_shapes.from_block(block, "de_x", "leiden", cells, order)
+
+
 def test_a_block_that_doesnt_describe_its_group_is_refused():
     stored = _genotype_block()
     del stored["params"]["group"]

@@ -69,7 +69,7 @@ def _within_clusters(stored: Any, key: str, params: dict, annotation: str, cells
     if absent:
         raise LoadError(f"--genotypes names {listed(map(repr, absent))}, which no cell has; "
                         f"the dataset's genotypes are {listed(present)}")
-    _check_direction(key, params, first, second)
+    _check_direction(key, params, first, second, present)
     groups = _de.block_groups(stored, key, params, annotation, sizes)
     counts = Counter(zip(cells["labels"], cells["genotypes"]))
     comparisons = [
@@ -84,19 +84,32 @@ def _within_clusters(stored: Any, key: str, params: dict, annotation: str, cells
                   shape=f"each comparing {visible(first)} with {visible(second)}")
 
 
-def _check_direction(key: str, params: dict, first: str, second: str) -> None:
+def _check_direction(key: str, params: dict, first: str, second: str,
+                     present: list[str]) -> None:
     """Refuse unless the block's group names GROUP1 and its reference names GROUP2."""
     group, reference = params.get("group"), str(params.get("reference"))
     if not isinstance(group, str):
         raise LoadError(f"uns[{key!r}] doesn't describe its group (no params group), so which "
                         "genotype its fold changes follow can't be checked")
     says = f"uns[{key!r}] compares {visible(group)!r} with {visible(reference)!r}"
-    if _names(group, second) and _names(reference, first):
+    named = (_genotype_named(group, present), _genotype_named(reference, present))
+    if named == (second, first):
         raise LoadError(f"{says}; the order is the other way round: --genotypes "
                         f"{visible(second)} {visible(first)}")
-    if not (_names(group, first) and _names(reference, second)):
+    if named != (first, second):
         raise LoadError(f"{says}, not {visible(first)!r} with {visible(second)!r}; check "
                         "--genotypes and --key")
+
+
+def _genotype_named(text: str, present: list[str]) -> str | None:
+    """The one recorded genotype `text` names, or None if it names none or several.
+
+    A genotype named only inside a longer one it also names doesn't count: "myb41 myb53 nuclei"
+    names "myb41 myb53", not "myb41".
+    """
+    hits = [g for g in present if _names(text, g)]
+    longest = [g for g in hits if not any(o != g and _names(o, g) for o in hits)]
+    return longest[0] if len(longest) == 1 else None
 
 
 def _names(text: str, genotype: str) -> bool:
