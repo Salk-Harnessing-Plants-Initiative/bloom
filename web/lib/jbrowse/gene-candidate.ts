@@ -1,4 +1,5 @@
-/** Whether a browser gene is an HPI gene candidate, matched on the candidate's gene short ID. */
+/** Whether a browser gene is an HPI gene candidate, matched as the Genes page links candidates to
+ * the browser: on the candidate's gene short ID, else on its own gene key. */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -13,15 +14,19 @@ export interface Candidate {
 
 /** The gene's candidate, or null when it is not one. */
 export async function readCandidate(supabase: SupabaseClient<Database>, geneId: string): Promise<Candidate | null> {
-  const { data, error } = await supabase
-    .from("gene_candidates")
-    .select("gene, status, category, genes!inner(short_id)")
-    .eq("genes.short_id", geneId)
-    .is("deleted_at", null)
-    .order("gene")
-    .limit(1);
+  const [byShortId, byGene] = await Promise.all([
+    supabase
+      .from("gene_candidates")
+      .select("gene, status, category, genes!inner(short_id)")
+      .eq("genes.short_id", geneId)
+      .is("deleted_at", null)
+      .order("gene")
+      .limit(1),
+    supabase.from("gene_candidates").select("gene, status, category").eq("gene", geneId).is("deleted_at", null).limit(1),
+  ]);
+  const error = byShortId.error ?? byGene.error;
   if (error) throw new Error("The candidate status could not be read.", { cause: error });
-  const row = (data as { gene: string; status: string; category: string | null }[] | null)?.[0];
+  const row = byShortId.data?.[0] ?? byGene.data?.[0];
   return row ? { gene: row.gene, status: row.status, category: row.category } : null;
 }
 

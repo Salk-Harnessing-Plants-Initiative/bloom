@@ -1,48 +1,37 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
+import { called, fakeSupabase } from "./__fixtures__/fake-supabase";
 import { genesPageLink, linkedCandidate, readCandidate } from "./gene-candidate";
 
-function client(result: { data: unknown; error: { message: string } | null }) {
-  const calls: unknown[][] = [];
-  const chain: Record<string, (...args: unknown[]) => unknown> = {};
-  for (const step of ["select", "eq", "is", "order"]) {
-    chain[step] = (...args: unknown[]) => {
-      calls.push([step, ...args]);
-      return chain;
-    };
-  }
-  chain.limit = vi.fn(async (...args: unknown[]) => {
-    calls.push(["limit", ...args]);
-    return result;
-  });
-  const supabase = { from: (table: string) => (calls.push(["from", table]), chain) };
-  return { supabase: supabase as never, calls };
-}
+const BY_SHORT_ID = { gene: "AT1G01010.TAIR10", status: "Validated", category: "Root depth" };
+const BY_GENE = { gene: "AT1G01010", status: "Proposed", category: null };
+const viaShortId = (calls: unknown[][]) => called(calls, "eq", "genes.short_id", "AT1G01010");
 
 describe("readCandidate", () => {
-  it("finds the candidate whose gene's short ID is the selected gene", async () => {
-    const { supabase, calls } = client({
-      data: [{ gene: "AT1G01010.TAIR10", status: "Validated", category: "Root depth" }],
-      error: null,
-    });
-    expect(await readCandidate(supabase, "AT1G01010")).toEqual({
-      gene: "AT1G01010.TAIR10",
-      status: "Validated",
-      category: "Root depth",
-    });
-    expect(calls).toContainEqual(["from", "gene_candidates"]);
-    expect(calls).toContainEqual(["eq", "genes.short_id", "AT1G01010"]);
-    expect(calls).toContainEqual(["is", "deleted_at", null]);
+  it("finds the candidate whose gene's short ID is the selected gene, not deleted", async () => {
+    const { supabase, queries } = fakeSupabase((_t, calls) => ({ data: viaShortId(calls) ? [BY_SHORT_ID] : [BY_GENE] }));
+    expect(await readCandidate(supabase, "AT1G01010")).toEqual(BY_SHORT_ID);
+    expect(queries.map((q) => q.target)).toEqual(["gene_candidates", "gene_candidates"]);
+    for (const q of queries) expect(called(q.calls, "is", "deleted_at", null)).toBe(true);
+  });
+
+  it("else the candidate whose own gene key is the selected gene, as the Genes page links them", async () => {
+    const { supabase, queries } = fakeSupabase((_t, calls) => ({ data: viaShortId(calls) ? [] : [BY_GENE] }));
+    expect(await readCandidate(supabase, "AT1G01010")).toEqual(BY_GENE);
+    expect(called(queries[1].calls, "eq", "gene", "AT1G01010")).toBe(true);
   });
 
   it("gives null for a gene that is not a candidate", async () => {
-    expect(await readCandidate(client({ data: [], error: null }).supabase, "AT1G01010")).toBeNull();
+    expect(await readCandidate(fakeSupabase(() => ({ data: [] })).supabase, "AT1G01010")).toBeNull();
   });
 
-  it("names a failed read", async () => {
-    await expect(readCandidate(client({ data: null, error: { message: "timeout" } }).supabase, "G")).rejects.toThrow(
-      "The candidate status could not be read.",
-    );
+  it("names a failed read, by either key", async () => {
+    for (const failing of [true, false]) {
+      const { supabase } = fakeSupabase((_t, calls) =>
+        viaShortId(calls) === failing ? { error: { message: "timeout" } } : { data: [] },
+      );
+      await expect(readCandidate(supabase, "AT1G01010")).rejects.toThrow("The candidate status could not be read.");
+    }
   });
 });
 

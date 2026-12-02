@@ -15,7 +15,7 @@ export interface BrowserDataset {
   id: number;
   name: string;
   speciesId: number;
-  versionId: number;
+  versionId: number | null;
   cells: number | null;
   units: string | null;
 }
@@ -94,7 +94,7 @@ export async function readVersionDatasets(
       id: d.id,
       name: d.name,
       speciesId: d.species_id,
-      versionId: build.version_id,
+      versionId: d.genome_version_id,
       cells: d.n_cells,
       units: d.expression_units,
     })),

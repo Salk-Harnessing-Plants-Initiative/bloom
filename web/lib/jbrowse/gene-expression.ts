@@ -5,6 +5,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { clusterExpression, type ClusterRow } from "@/components/expression-lib/cluster-expression";
 import { NoStoredExpressionError, readGeneCounts } from "@/components/expression-lib/gene-counts";
+import { resolveLinkedGenes } from "@/components/expression-lib/linked-genes";
 import type { Database } from "@/lib/database.types";
 
 import type { BrowserDataset } from "./browser-datasets";
@@ -26,8 +27,9 @@ export type DatasetExpression =
 
 /** What the expression needs read; Supabase-backed in the page, faked in tests. */
 export interface ExpressionReads {
-  /** Which of `names` are among the dataset's genes. */
-  datasetGenes: (datasetId: number, names: string[]) => Promise<string[]>;
+  /** `name` as the dataset spells it, matched as a whole name ignoring case, or null when the
+   * dataset does not have it. */
+  datasetGene: (datasetId: number, name: string) => Promise<string | null>;
   counts: (datasetId: number, geneName: string, cellCount: number) => Promise<Float32Array>;
   /** Each cell's cluster ordinal, in cell order, and the dataset's clusters. */
   cells: (datasetId: number) => Promise<{ ordinals: number[]; clusters: Cluster[] }>;
@@ -47,13 +49,9 @@ export async function datasetExpression(
     return { status: "other version", message: "This dataset is on another genome version." };
   }
   try {
-    const names = gene.name && gene.name !== gene.id ? [gene.id, gene.name] : [gene.id];
-    const held = await reads.datasetGenes(dataset.id, names);
-    const geneName = held.includes(gene.id)
-      ? gene.id
-      : gene.name && gene.nameIsUnique && held.includes(gene.name)
-        ? gene.name
-        : null;
+    const byName = gene.name && gene.nameIsUnique && gene.name !== gene.id ? gene.name : null;
+    const geneName =
+      (await reads.datasetGene(dataset.id, gene.id)) ?? (byName ? await reads.datasetGene(dataset.id, byName) : null);
     if (!geneName) return { status: "no counts", message: `${gene.id} is not among this dataset's genes.` };
 
     const { ordinals, clusters } = await reads.cells(dataset.id);
@@ -69,14 +67,15 @@ export async function datasetExpression(
 export function supabaseExpressionReads(supabase: Client): ExpressionReads {
   const cellReads = new Map<number, Promise<{ ordinals: number[]; clusters: Cluster[] }>>();
   return {
-    async datasetGenes(datasetId, names) {
-      const { data, error } = await supabase
-        .from("scrna_genes")
-        .select("gene_name")
-        .eq("dataset_id", datasetId)
-        .in("gene_name", names);
-      if (error) throw new Error("The dataset's genes could not be read; try again.", { cause: error });
-      return (data ?? []).map((row) => row.gene_name);
+    // The dataset pages' rule for a linked gene, so the panel and the UMAP page agree.
+    async datasetGene(datasetId, name) {
+      const found = await resolveLinkedGenes([name], async (q, lim) => {
+        const { data, error } = await supabase.rpc("scrna_gene_search", { ds_id: datasetId, q, lim });
+        if (error) throw error;
+        return (data ?? []).map((row) => row.gene_name);
+      });
+      if (found.failed.length) throw new Error("The dataset's genes could not be read; try again.");
+      return found.genes[0] ?? null;
     },
     counts: (datasetId, geneName, cellCount) => readGeneCounts(supabase, datasetId, geneName, cellCount),
     cells(datasetId) {

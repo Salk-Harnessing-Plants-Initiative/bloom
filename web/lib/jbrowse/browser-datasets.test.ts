@@ -1,14 +1,54 @@
 import { describe, expect, it } from "vitest";
 
+import { called, fakeSupabase } from "./__fixtures__/fake-supabase";
 import {
   MAX_SHOWN_DATASETS,
   addDataset,
   chooseDatasets,
   datasetsAddress,
   parseDatasetsParam,
+  readVersionDatasets,
   withShownDatasets,
   type BrowserDataset,
 } from "./browser-datasets";
+
+describe("readVersionDatasets", () => {
+  const ROW = { id: 15, name: "Roots", species_id: 1, genome_version_id: 9, n_cells: 4, expression_units: "log1p" };
+  const answering = (datasets: unknown) =>
+    fakeSupabase((target) => (target === "genome_browser_builds" ? { data: { version_id: 9 } } : { data: datasets }));
+
+  it("reads the build's version and that version's datasets that are not deleted, newest first", async () => {
+    const { supabase, queries } = answering([ROW]);
+    expect(await readVersionDatasets(supabase, 4)).toEqual({
+      versionId: 9,
+      datasets: [{ id: 15, name: "Roots", speciesId: 1, versionId: 9, cells: 4, units: "log1p" }],
+    });
+    expect(called(queries[0].calls, "eq", "id", 4)).toBe(true);
+    const datasets = queries[1].calls;
+    expect(called(datasets, "eq", "genome_version_id", 9)).toBe(true);
+    expect(called(datasets, "is", "deleted_at", null)).toBe(true);
+    expect(datasets.filter((c) => c[0] === "order")).toEqual([
+      ["order", "ingested_at", { ascending: false, nullsFirst: false }],
+      ["order", "id", { ascending: false }],
+    ]);
+  });
+
+  it("gives each dataset its own genome version, so one on another version is not read as this one's", async () => {
+    const { supabase } = answering([{ ...ROW, genome_version_id: 8 }]);
+    expect((await readVersionDatasets(supabase, 4)).datasets[0].versionId).toBe(8);
+  });
+
+  it("says when the build or its datasets cannot be read", async () => {
+    for (const failing of ["genome_browser_builds", "scrna_datasets"]) {
+      const { supabase } = fakeSupabase((target) =>
+        target === failing ? { error: { message: "boom" } } : { data: target === "genome_browser_builds" ? { version_id: 9 } : [] },
+      );
+      await expect(readVersionDatasets(supabase, 4)).rejects.toThrow("The genome version's datasets could not be read.");
+    }
+    const { supabase } = fakeSupabase(() => ({ data: null })); // no such build
+    await expect(readVersionDatasets(supabase, 4)).rejects.toThrow("The genome version's datasets could not be read.");
+  });
+});
 
 const ds = (id: number): BrowserDataset => ({
   id,

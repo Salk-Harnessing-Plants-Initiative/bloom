@@ -20,6 +20,7 @@ export interface BrowserSession {
   /** What the member last clicked, e.g. a gene feature. */
   selection?: unknown;
   focusedViewId?: string;
+  clearSelection?: () => void;
   addView?: (type: string, snapshot: unknown) => unknown;
   removeView?: (view: SessionView) => void;
   assemblyManager?: {

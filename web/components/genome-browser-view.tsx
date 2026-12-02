@@ -53,6 +53,8 @@ export function GenomeBrowserView({ loaded, picks }: { loaded: LoadedBrowserConf
   const refresh = useCallback(() => {
     const next = openAssemblies(session.current);
     setOpenGenomes((now) => (now.join("\n") === next.join("\n") ? now : next));
+    // A gene of a genome no longer open is no longer shown.
+    setSelected((now) => (now && !next.includes(now.assembly) ? null : now));
   }, []);
   const onSession = useCallback(
     (s: BrowserSession) => {
@@ -105,7 +107,10 @@ export function GenomeBrowserView({ loaded, picks }: { loaded: LoadedBrowserConf
         if (!views) throw new Error("its chromosomes could not be read.");
         replaceViews(s, assembly, views);
         setDefaultGenome(null);
-        setDatasetIds([]); // another version has its own datasets
+        // The clicked gene was in the replaced genome; another version has its own datasets.
+        s.clearSelection?.();
+        setSelected(null);
+        setDatasetIds([]);
         window.history.replaceState(null, "", genomeLink(assembly, views[views.length - 1].loc));
       } catch (err) {
         console.error("[genome browser] choosing a genome", err);

@@ -144,6 +144,75 @@ describe("GenomeGenePanel", () => {
     expect(screen.getByText("At most 4 datasets can be shown at once.")).toBeTruthy();
   });
 
+  it("stops showing a dataset through its ×, only while more than one is shown", async () => {
+    setUp();
+    const onDatasetsChange = show({ datasetIds: [16, 15] });
+    await screen.findByRole("heading", { name: "Dataset 15" });
+    fireEvent.click(screen.getByRole("button", { name: "Stop showing Dataset 15" }));
+    expect(onDatasetsChange).toHaveBeenLastCalledWith([16]);
+
+    cleanup();
+    show({ datasetIds: [16] });
+    await screen.findByRole("heading", { name: "Dataset 16" });
+    expect(screen.queryByRole("button", { name: /Stop showing/ })).toBeNull();
+  });
+
+  it("says while it reads, and when the gene, the datasets or a dataset's expression cannot be read", async () => {
+    setUp();
+    readBrowserGene.mockReturnValue(new Promise(() => {}));
+    show();
+    expect(screen.getByText("Looking up AT1G01010…")).toBeTruthy();
+
+    cleanup();
+    setUp();
+    readBrowserGene.mockRejectedValue(new Error("The gene could not be looked up."));
+    show();
+    expect(await screen.findByText("The gene could not be looked up.")).toBeTruthy();
+
+    cleanup();
+    setUp();
+    readVersionDatasets.mockRejectedValue(new Error("The genome version's datasets could not be read."));
+    show();
+    expect(await screen.findByText("The genome version's datasets could not be read.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Orthologs" })).toBeTruthy();
+
+    cleanup();
+    setUp();
+    datasetExpression.mockReturnValue(new Promise(() => {}));
+    show();
+    expect(await screen.findByText("Reading expression…")).toBeTruthy();
+
+    cleanup();
+    setUp();
+    datasetExpression.mockRejectedValue(new Error("boom"));
+    show();
+    expect(await screen.findByText("boom")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "UMAP" })).toBeNull();
+  });
+
+  it("never shows an earlier gene's answers under a newer gene", async () => {
+    setUp();
+    const late = Promise.withResolvers<unknown>();
+    readBrowserGene.mockImplementation(async (_client: unknown, _build: number, id: string) => ({ id, name: null, nameIsUnique: false }));
+    datasetExpression.mockImplementation((_d: BrowserDataset, _v: number, gene: { id: string }) =>
+      gene.id === "AT1G01010"
+        ? late.promise
+        : Promise.resolve({ ...ROWS, geneName: gene.id, rows: [{ ...ROWS.rows[0], name: "Endodermis" }] }),
+    );
+    const props = { bloomBuilds: BUILDS, datasetIds: [], onDatasetsChange: vi.fn() };
+    const { rerender } = render(<GenomeGenePanel selected={SELECTED} {...props} />);
+    await screen.findByText("Reading expression…");
+
+    rerender(<GenomeGenePanel selected={{ assembly: ASSEMBLY, gene: "AT2G01010" }} {...props} />);
+    expect(await screen.findByText("0 · Endodermis")).toBeTruthy();
+    late.resolve(ROWS); // the first gene's answer arrives after the second gene's
+    await vi.waitFor(() => expect(datasetExpression).toHaveBeenCalledTimes(2));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.queryByText("0 · Cortex")).toBeNull();
+    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("AT2G01010");
+    expect(screen.getByRole("link", { name: "UMAP" }).getAttribute("href")).toBe("/app/expression/2/16?gene=AT2G01010");
+  });
+
   it("says when a named dataset is not on the version, and when the version has none", async () => {
     setUp();
     show({ datasetIds: [40] });

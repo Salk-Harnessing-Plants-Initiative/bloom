@@ -219,12 +219,26 @@ describe("GenomeBrowserView", () => {
       expect(s.addView).not.toHaveBeenCalled();
     });
 
-    it("shows a chosen genome with its own newest dataset, dropping the datasets named before", async () => {
-      vi.spyOn(window.history, "replaceState").mockImplementation(() => {});
+    it("drops the gene clicked in the replaced genome and the datasets named before, in the panel and the address", async () => {
+      const replace = vi.spyOn(window.history, "replaceState").mockImplementation(() => {});
+      const s = {
+        views: [{ id: "v", type: "LinearGenomeView", assemblyNames: ["a.v1"] }],
+        selection: { get: (key: string) => (key === "gene_id" ? "G1" : undefined) },
+        clearSelection: vi.fn(),
+        addView: vi.fn(),
+        removeView: vi.fn(),
+        assemblyManager: { waitForAssembly: vi.fn(async () => REGIONS) },
+      };
+      act(() => browser.onSession(s as unknown as BrowserSession));
+      act(() => browser.onSelect());
       act(() => panel!.onDatasetsChange([15]));
-      choosing();
+      expect(panel?.selected).toEqual({ assembly: "a.v1", gene: "G1" });
+
       await act(async () => picker!.onChoose("a.v1"));
+      expect(s.clearSelection).toHaveBeenCalled();
+      expect(panel?.selected).toBeNull();
       expect(panel?.datasetIds).toEqual([]);
+      expect(replace).toHaveBeenLastCalledWith(null, "", "/app/jbrowse?genome=a.v1&loc=Chr1%3A1..50000");
     });
   });
 
@@ -250,6 +264,19 @@ describe("GenomeBrowserView", () => {
       act(() => {
         (s as { selection?: unknown }).selection = undefined;
         browser.onSelect();
+      });
+      expect(panel?.selected).toBeNull();
+    });
+
+    it("drops the gene once its genome's views are closed", () => {
+      const s = clicked("G1");
+      act(() => browser.onSession(s));
+      act(() => browser.onSelect());
+      act(() => browser.onChange()); // views unchanged
+      expect(panel?.selected).toEqual({ assembly: "a.v1", gene: "G1" });
+      act(() => {
+        s.views = [{ id: "w", type: "LinearGenomeView", assemblyNames: ["b.v2"] }];
+        browser.onChange();
       });
       expect(panel?.selected).toBeNull();
     });

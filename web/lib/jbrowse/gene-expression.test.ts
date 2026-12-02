@@ -2,8 +2,15 @@ import { describe, expect, it, vi } from "vitest";
 
 import { NoStoredExpressionError } from "@/components/expression-lib/gene-counts";
 
+import { called as has, fakeSupabase } from "./__fixtures__/fake-supabase";
 import type { BrowserDataset } from "./browser-datasets";
-import { datasetExpression, type BrowserGene, type ExpressionReads } from "./gene-expression";
+import {
+  datasetExpression,
+  readBrowserGene,
+  supabaseExpressionReads,
+  type BrowserGene,
+  type ExpressionReads,
+} from "./gene-expression";
 
 const DATASET: BrowserDataset = { id: 15, name: "Roots", speciesId: 1, versionId: 9, cells: 4, units: "log1p" };
 const GENE: BrowserGene = { id: "AT1G01010", name: "NAC001", nameIsUnique: true };
@@ -12,9 +19,13 @@ const CLUSTERS = [
   { ordinal: 1, cluster_id: "1", name: null },
 ];
 
+/** A dataset holding `held`, spelled as the dataset spells them. */
+const holding = (...held: string[]) =>
+  vi.fn(async (_id: number, name: string) => held.find((h) => h.toLowerCase() === name.toLowerCase()) ?? null);
+
 function reads(over: Partial<ExpressionReads> = {}): ExpressionReads {
   return {
-    datasetGenes: vi.fn(async (_id: number, names: string[]) => names.filter((n) => n === "AT1G01010")),
+    datasetGene: holding("AT1G01010"),
     counts: vi.fn(async () => Float32Array.from([2, 0, 1, 0])),
     cells: vi.fn(async () => ({ ordinals: [0, 0, 1, 1], clusters: CLUSTERS })),
     ...over,
@@ -35,41 +46,53 @@ describe("datasetExpression", () => {
     expect(r.counts).toHaveBeenCalledWith(15, "AT1G01010", 4);
   });
 
-  it("does not read a dataset on another genome version", async () => {
-    const r = reads();
-    expect(await datasetExpression(DATASET, 10, GENE, r)).toEqual({
-      status: "other version",
-      message: "This dataset is on another genome version.",
-    });
-    expect(r.datasetGenes).not.toHaveBeenCalled();
+  it("does not read a dataset on another genome version, or on none", async () => {
+    for (const dataset of [DATASET, { ...DATASET, versionId: null }]) {
+      const r = reads();
+      expect(await datasetExpression(dataset, 10, GENE, r)).toEqual({
+        status: "other version",
+        message: "This dataset is on another genome version.",
+      });
+      expect(r.datasetGene).not.toHaveBeenCalled();
+    }
   });
 
   it("matches the gene by ID first", async () => {
-    const r = reads({ datasetGenes: vi.fn(async () => ["NAC001", "AT1G01010"]) });
+    const r = reads({ datasetGene: holding("NAC001", "AT1G01010") });
     const got = await datasetExpression(DATASET, 9, GENE, r);
     expect(got.status === "rows" && got.geneName).toBe("AT1G01010");
+    expect(r.counts).toHaveBeenCalledWith(15, "AT1G01010", 4);
+    expect(r.datasetGene).toHaveBeenCalledTimes(1);
+  });
+
+  it("matches the ID ignoring case, reading the gene as the dataset spells it", async () => {
+    const r = reads({ datasetGene: holding("At1g01010") });
+    const got = await datasetExpression(DATASET, 9, GENE, r);
+    expect(got.status === "rows" && got.geneName).toBe("At1g01010");
+    expect(r.counts).toHaveBeenCalledWith(15, "At1g01010", 4);
   });
 
   it("matches by name when the dataset has no gene with the ID and only one browser gene has the name", async () => {
-    const r = reads({ datasetGenes: vi.fn(async () => ["NAC001"]) });
+    const r = reads({ datasetGene: holding("NAC001") });
     const got = await datasetExpression(DATASET, 9, GENE, r);
     expect(got.status === "rows" && got.geneName).toBe("NAC001");
     expect(r.counts).toHaveBeenCalledWith(15, "NAC001", 4);
   });
 
   it("never guesses: a name several browser genes share is not matched", async () => {
-    const r = reads({ datasetGenes: vi.fn(async () => ["NAC001"]) });
+    const r = reads({ datasetGene: holding("NAC001") });
     expect(await datasetExpression(DATASET, 9, { ...GENE, nameIsUnique: false }, r)).toEqual({
       status: "no counts",
       message: "AT1G01010 is not among this dataset's genes.",
     });
+    expect(r.datasetGene).toHaveBeenCalledTimes(1);
     expect(r.counts).not.toHaveBeenCalled();
   });
 
   it("does not look a gene up by a name it lacks", async () => {
-    const r = reads({ datasetGenes: vi.fn(async () => []) });
-    await datasetExpression(DATASET, 9, { id: "G1", name: null, nameIsUnique: false }, r);
-    expect(r.datasetGenes).toHaveBeenCalledWith(15, ["G1"]);
+    const datasetGene = holding();
+    await datasetExpression(DATASET, 9, { id: "G1", name: null, nameIsUnique: false }, reads({ datasetGene }));
+    expect(datasetGene.mock.calls).toEqual([[15, "G1"]]);
   });
 
   it("says when the dataset holds the gene but stores no expression for it", async () => {
@@ -97,12 +120,80 @@ describe("datasetExpression", () => {
   });
 
   it("gives a failed gene or cell read as that dataset's error", async () => {
-    const genes = reads({ datasetGenes: vi.fn(async () => Promise.reject(new Error("The dataset's genes could not be read; try again."))) });
+    const genes = reads({ datasetGene: vi.fn(async () => Promise.reject(new Error("The dataset's genes could not be read; try again."))) });
     expect(await datasetExpression(DATASET, 9, GENE, genes)).toEqual({
       status: "error",
       message: "The dataset's genes could not be read; try again.",
     });
     const cells = reads({ cells: vi.fn(async () => Promise.reject(new Error("The dataset's cells could not be read; try again."))) });
     expect((await datasetExpression(DATASET, 9, GENE, cells)).status).toBe("error");
+  });
+});
+
+describe("readBrowserGene", () => {
+  it("reads the build's gene and whether its name is the build's only such name", async () => {
+    for (const [count, unique] of [
+      [1, true],
+      [2, false],
+    ] as const) {
+      const { supabase, queries } = fakeSupabase((_t, calls) =>
+        has(calls, "eq", "gene_id", "AT1G01010") ? { data: [{ gene_id: "AT1G01010", gene_name: "NAC001" }] } : { count },
+      );
+      expect(await readBrowserGene(supabase, 4, "AT1G01010")).toEqual({ id: "AT1G01010", name: "NAC001", nameIsUnique: unique });
+      const counted = queries[1].calls;
+      expect(has(counted, "eq", "browser_build_id", 4) && has(counted, "eq", "gene_name", "NAC001")).toBe(true);
+    }
+  });
+
+  it("gives null for a feature that is not one of the build's genes, and no name search for a nameless gene", async () => {
+    expect(await readBrowserGene(fakeSupabase(() => ({ data: [] })).supabase, 4, "X")).toBeNull();
+    const { supabase, queries } = fakeSupabase(() => ({ data: [{ gene_id: "G1", gene_name: null }] }));
+    expect(await readBrowserGene(supabase, 4, "G1")).toEqual({ id: "G1", name: null, nameIsUnique: false });
+    expect(queries).toHaveLength(1);
+  });
+
+  it("says when the gene cannot be looked up", async () => {
+    const { supabase } = fakeSupabase(() => ({ error: { message: "boom" } }));
+    await expect(readBrowserGene(supabase, 4, "G1")).rejects.toThrow("The gene could not be looked up.");
+  });
+});
+
+describe("supabaseExpressionReads", () => {
+  it("finds a gene as the dataset spells it, as a whole name ignoring case", async () => {
+    const { supabase, queries } = fakeSupabase(() => ({ data: [{ gene_name: "At1g01010" }, { gene_name: "At1g01010.2" }] }));
+    const r = supabaseExpressionReads(supabase);
+    expect(await r.datasetGene(15, "AT1G01010")).toBe("At1g01010");
+    expect(queries[0].calls[0]).toEqual(["rpc", "scrna_gene_search", { ds_id: 15, q: "AT1G01010", lim: 10 }]);
+    expect(await r.datasetGene(15, "AT1G0101")).toBeNull(); // a prefix is not the gene
+  });
+
+  it("says when the dataset's genes cannot be read", async () => {
+    const { supabase } = fakeSupabase(() => ({ error: { message: "boom" } }));
+    await expect(supabaseExpressionReads(supabase).datasetGene(15, "G1")).rejects.toThrow(
+      "The dataset's genes could not be read; try again.",
+    );
+  });
+
+  it("reads each cell's cluster in cell order and the clusters, once per dataset", async () => {
+    const { supabase, queries } = fakeSupabase((target) =>
+      target === "scrna_cell_arrays" ? { data: [{ cluster_ordinal: 1 }, { cluster_ordinal: 0 }] } : { data: CLUSTERS },
+    );
+    const r = supabaseExpressionReads(supabase);
+    expect(await r.cells(15)).toEqual({ ordinals: [1, 0], clusters: CLUSTERS });
+    await r.cells(15);
+    expect(queries.map((q) => q.target)).toEqual(["scrna_cell_arrays", "scrna_clusters"]);
+    expect(has(queries[1].calls, "eq", "dataset_id", 15)).toBe(true);
+  });
+
+  it("reads a dataset's cells again after a failed read", async () => {
+    let fail = true;
+    const { supabase, queries } = fakeSupabase((target) =>
+      fail && target === "scrna_cell_arrays" ? { error: { message: "boom" } } : { data: [] },
+    );
+    const r = supabaseExpressionReads(supabase);
+    await expect(r.cells(15)).rejects.toThrow("The dataset's cells could not be read; try again.");
+    fail = false;
+    await expect(r.cells(15)).resolves.toEqual({ ordinals: [], clusters: [] });
+    expect(queries.filter((q) => q.target === "scrna_cell_arrays")).toHaveLength(2);
   });
 });
