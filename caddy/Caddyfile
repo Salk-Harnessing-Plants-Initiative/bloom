@@ -69,6 +69,23 @@
 {
 	# abort runs after handle by default; first, so tunnel traffic is dropped before any route.
 	order abort first
+
+	# Caddy's own log (errors, proxy warnings) carries the request too; redact the same values.
+	log default {
+		format filter {
+			wrap json
+			request>uri query {
+				replace token REDACTED
+				replace token_hash REDACTED
+				replace apikey REDACTED
+				replace access_token REDACTED
+				replace refresh_token REDACTED
+				replace code REDACTED
+			}
+			request>headers>Apikey replace REDACTED
+			request>headers>X-Bloom-Tunnel replace REDACTED
+		}
+	}
 }
 
 {$CADDY_SITE_ADDRESSES} {
@@ -106,9 +123,10 @@
 	# Only the tunnel entrance may set this; bloommcp trusts a token only with it.
 	request_header -X-Bloom-Tunnel
 
-	# One JSON line per request (arrival time, status, duration) on stdout.
-	# Caddy redacts Authorization and Cookie itself; credentials sent in query
-	# strings or the apikey header are redacted here.
+	# One JSON line per request on stdout, written when it finishes: arrival is
+	# ts - duration, and a websocket's duration is its whole connection. Caddy
+	# redacts Authorization, Cookie and Set-Cookie itself; query-string
+	# credentials, the apikey header and redirect targets are redacted here.
 	log {
 		output stdout
 		format filter {
@@ -122,6 +140,8 @@
 				replace code REDACTED
 			}
 			request>headers>Apikey replace REDACTED
+			# Redirects can carry signed URLs or #access_token; hide the whole target.
+			resp_headers>Location replace REDACTED
 		}
 	}
 
