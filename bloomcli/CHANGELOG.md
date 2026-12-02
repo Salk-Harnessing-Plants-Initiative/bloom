@@ -8,6 +8,18 @@ and this project uses [PEP 440](https://peps.python.org/pep-0440/) versioning
 
 ## [Unreleased]
 
+### Added
+
+- `cyl waves list` shows an experiment's waves with each wave's number, name and scan count
+  (`--experiment-id`, or `--experiment-name` with `--species`; table, `--output csv|json`). Counts
+  use `cyl download`'s default age window (0–1000 days), so they match what a wave download
+  fetches; scans with no recorded plant age are in neither.
+- `cyl download --wave-number N` downloads one wave. It works with the age window or with
+  `--plant-qr-code`, and is refused with `--scan-id`. The wave is recorded with the download, so a
+  folder filled for one wave refuses another wave or a whole-experiment run. A folder made with
+  `--wave-number` needs this version or later to resume: an older bloomctl doesn't know the wave
+  and would add the rest of the experiment to it.
+
 ### Fixed
 
 - `scrna hdf5 upload --de-key` names a DE run `scanpy-<method>-one-vs-rest` only for scanpy's

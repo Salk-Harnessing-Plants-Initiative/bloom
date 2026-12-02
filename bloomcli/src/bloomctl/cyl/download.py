@@ -168,6 +168,7 @@ SELECTOR_KEYS = (
     "plant_qr_code",
     "plant_age_min",
     "plant_age_max",
+    "wave_number",
     "limit",
 )
 
@@ -193,10 +194,13 @@ def fetch_scans(
     plant_qr_code: str | None = None,
     plant_age_min: int = 0,
     plant_age_max: int = 1000,
+    wave_number: int | None = None,
     limit: int = 100000,
 ) -> list[dict[str, Any]]:
     """Query cyl_scans_extended for an experiment (legacy filter semantics)."""
     query = client.table("cyl_scans_extended").select("*").eq("experiment_id", experiment_id)
+    if wave_number is not None:  # wave 0 is a wave
+        query = query.eq("wave_number", wave_number)
     if plant_qr_code:
         query = query.eq("qr_code", plant_qr_code)
     else:
@@ -481,6 +485,14 @@ def download_images(
     help="Maximum plant age in days.",
 )
 @click.option(
+    "--wave-number",
+    "--wave_number",
+    "wave_number",
+    type=int,
+    default=None,
+    help="Restrict to one wave (see `bloomctl cyl waves list`).",
+)
+@click.option(
     "--limit",
     type=int,
     default=100000,
@@ -488,7 +500,8 @@ def download_images(
     help=(
         "Fetch at most this many scans — for looking at a sample of an experiment. "
         "Not a way to export one in parts: each limit is its own selection, so a "
-        "sample and a full download need separate directories."
+        "sample and a full download need separate directories. Which scans a sample holds "
+        "is not fixed between runs."
     ),
 )
 @click.option(
@@ -510,6 +523,7 @@ def download(
     plant_qr_code: str | None,
     plant_age_min: int,
     plant_age_max: int,
+    wave_number: int | None,
     limit: int,
     workers: int,
 ) -> None:
@@ -517,7 +531,7 @@ def download(
     (--scan-id): metadata (scans.csv) and per-frame images."""
     from .. import auth
     from ..credentials import load_credentials
-    from ._resolve import Ambiguous, NoMatch, Resolved, classify
+    from ._experiment import resolve_experiment_id
 
     # Exactly one primary selector.
     if [experiment_id is not None, scan_id is not None, experiment_name is not None].count(
@@ -526,6 +540,8 @@ def download(
         raise click.UsageError(
             "Pass exactly one of --experiment-id, --scan-id, or --experiment-name."
         )
+    if wave_number is not None and scan_id is not None:
+        raise click.UsageError("--wave-number does not apply with --scan-id.")
     if species and experiment_name is None:
         raise click.UsageError("--species only applies with --experiment-name.")
 
@@ -542,25 +558,9 @@ def download(
         raise click.ClickException(str(exc)) from exc
 
     if experiment_name is not None:  # resolve the name to a concrete id (server-side search)
-        found = queried(  # e.g. the RPC's >200-char guard, a permission error, a read timeout
-            "the experiment names",
-            lambda: search_experiments(client, experiment_name, species=species),
+        experiment_id = resolve_experiment_id(
+            client, experiment_name, species, search=search_experiments
         )
-        outcome = classify(found)
-        if isinstance(outcome, NoMatch):
-            scope = f" for species {species!r}" if species else ""
-            raise click.ClickException(f"No experiment matches {experiment_name!r}{scope}.")
-        if isinstance(outcome, Ambiguous):
-            listing = "\n".join(
-                f"  {m.id}  {m.label}  {m.created or ''}" for m in outcome.candidates
-            )
-            raise click.ClickException(
-                f"{len(outcome.candidates)} experiments match {experiment_name!r} — "
-                f"narrow it (--species) or pass --experiment-id:\n{listing}"
-            )
-        assert isinstance(outcome, Resolved)
-        experiment_id = outcome.match.id
-        click.echo(f"Matched: {outcome.match.label} (id {experiment_id})", err=True)
 
     if scan_id is not None:
         scan = queried("this scan", lambda: fetch_scan(client, scan_id))
@@ -576,6 +576,7 @@ def download(
                 plant_qr_code=plant_qr_code,
                 plant_age_min=plant_age_min,
                 plant_age_max=plant_age_max,
+                wave_number=wave_number,
                 limit=limit,
             ),
         )
@@ -588,7 +589,7 @@ def download(
     if not scans:
         raise click.ClickException(
             "No scans matched, so there is nothing to download. Check the experiment and any "
-            "--plant-qr-code / --plant-age-min / --plant-age-max filters."
+            "--plant-qr-code / --plant-age-min / --plant-age-max / --wave-number filters."
         )
 
     out = Path(out_dir)
@@ -598,6 +599,7 @@ def download(
         plant_qr_code=plant_qr_code,
         plant_age_min=plant_age_min,
         plant_age_max=plant_age_max,
+        wave_number=wave_number,
         limit=limit,
     )
     if holds_an_unidentified_download(out):

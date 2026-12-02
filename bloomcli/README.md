@@ -112,6 +112,9 @@ docker run --rm ghcr.io/salk-harnessing-plants-initiative/bloomctl:staging \
   experiment. Pass `--experiment-id N` (scriptable), or omit it to **pick an
   experiment from a menu** (needs a terminal). `--output csv|json` for
   machine-readable output.
+- **[read]** `bloomctl cyl waves list` — an experiment's waves (number, name, scan count), by
+  `--experiment-id N` or `--experiment-name "<text>"` [`--species`]. `--output csv|json` for
+  machine-readable output. Pick a wave for `cyl download --wave-number`.
 - **[read]** `bloomctl cyl accessions sample-counts` — plant count per accession, per
   species. Filter with `--species NAME` (scriptable) or `--species-menu` to **pick a
   species from a menu** (needs a terminal); omit both for all species. `--output csv|json`
@@ -176,12 +179,14 @@ bloomctl cyl experiments list --species-menu
 
 # 3. (optional) Sanity-check the contents before pulling gigabytes of images:
 bloomctl cyl accessions list --experiment-id 42       # which accessions are in it
+bloomctl cyl waves list --experiment-id 42            # which waves, and how many scans each
 bloomctl cyl accessions sample-counts --species-menu  # plant count per accession (pick a species)
 bloomctl cyl datasets list --experiment-id 42         # any trait datasets already built
 
 # 4. Download it — metadata only first to preview, then the full pull:
 bloomctl cyl download ./soy-drought --experiment-id 42 --meta-only   # scans.csv only
 bloomctl cyl download ./soy-drought --experiment-id 42               # scans.csv + all frames
+bloomctl cyl download ./soy-drought-w3 --experiment-id 42 --wave-number 3   # just wave 3
 #    …or without ever looking up the id:
 bloomctl cyl download ./soy-drought --experiment-name "drought" --species Soybean
 ```
@@ -200,7 +205,7 @@ image, into `<out_dir>`.
 bloomctl cyl download <out_dir>
   ( --experiment-id N | --scan-id N | --experiment-name "<text>" [--species <name>] )
   [--meta-only] [--plant-qr-code QR] [--plant-age-min D] [--plant-age-max D]
-  [--limit N] [-n/--workers N] [-p/--profile PROFILE]
+  [--wave-number N] [--limit N] [-n/--workers N] [-p/--profile PROFILE]
 ```
 
 Pick **exactly one** target:
@@ -215,8 +220,14 @@ Pick **exactly one** target:
   - no match → a clear error.
 
 Other options: `--meta-only` (write `scans.csv`, skip images), `--plant-qr-code` (one plant),
-`--plant-age-min/--plant-age-max` (age window in days, default 0–1000), `--limit` (sample at
-most this many scans, default 100000 — see below).
+`--plant-age-min/--plant-age-max` (age window in days, default 0–1000), `--wave-number` (one
+wave; see `cyl waves list`), `--limit` (sample at most this many scans, default 100000 — see
+below).
+
+`--wave-number` works with the age window, or with `--plant-qr-code` (which, as before, replaces
+the age window). It can't be combined with `--scan-id`. The wave is recorded with the download,
+so a folder filled for one wave refuses a different wave or a whole-experiment run; give each
+wave its own folder. The default age window leaves out scans with no recorded plant age.
 
 ```bash
 # by id, or just by name
@@ -228,6 +239,10 @@ bloomctl cyl download ./out --experiment-name soy --species Soybean --meta-only
 
 # a single scan
 bloomctl cyl download ./out --scan-id 9001
+
+# list the waves, then download one
+bloomctl cyl waves list --experiment-id 42
+bloomctl cyl download ./out-wave3 --experiment-id 42 --wave-number 3
 ```
 
 ### Download speed (`--workers`)
@@ -405,6 +420,9 @@ bloomctl cyl qc list-sets --output csv
   warns on stderr if it's hit).
 - `accessions list` — accessions used in one experiment; hybrid selector (`--experiment-id`, or a
   menu when omitted).
+- `waves list` — an experiment's waves with scan counts (`--experiment-id`, or
+  `--experiment-name` [`--species`]). Counts use `cyl download`'s default age window, so a
+  wave's count is what `--wave-number` downloads; a note on stderr says so.
 - `accessions sample-counts` — plant count per accession per species, **pooled across all
   experiments** (a total headcount, not a per-experiment replicate count).
 - `datasets list` / `get` — trait datasets (filter by `--experiment`); `get <name>` shows one
