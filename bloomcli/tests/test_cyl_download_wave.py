@@ -85,6 +85,13 @@ def test_wave_zero_is_a_wave_not_no_wave():
     assert ("eq", "wave_number", 0) in _fetch(wave_number=0)
 
 
+def test_the_wave_is_filtered_with_the_users_age_range():
+    calls = _fetch(wave_number=3, plant_age_min=7, plant_age_max=14)
+    assert ("eq", "wave_number", 3) in calls
+    assert ("gte", "plant_age_days", 7) in calls
+    assert ("lte", "plant_age_days", 14) in calls
+
+
 # --- CLI wiring --------------------------------------------------------------
 
 
@@ -103,26 +110,26 @@ def _signed_in(monkeypatch, client=None, scans=(WAVE3,), seen=None):
 
 
 def _run(out, *args):
-    return CliRunner().invoke(
-        cli, ["cyl", "download", str(out), "--experiment-id", "42", *args]
-    )
+    return CliRunner().invoke(cli, ["cyl", "download", str(out), "--experiment-id", "42", *args])
 
 
 def test_both_spellings_pass_the_wave_to_the_query(tmp_path, monkeypatch):
-    for i, flag in enumerate(("--wave-number", "--wave_number")):
+    for i, (flag, value) in enumerate(
+        (("--wave-number", 3), ("--wave_number", 3), ("--wave-number", 0))
+    ):
         seen = []
         _signed_in(monkeypatch, seen=seen)
-        res = _run(tmp_path / f"out{i}", flag, "3", "--meta-only")
+        out = tmp_path / f"out{i}"
+        res = _run(out, flag, str(value), "--meta-only")
         assert res.exit_code == 0, res.output
-        assert seen[0]["wave_number"] == 3
+        assert seen[0]["wave_number"] == value, "wave 0 must reach the query as 0, not None"
+        assert json.loads((out / MANIFEST_NAME).read_text())["wave_number"] == value
 
 
 def test_meta_only_writes_the_wave_and_records_it(tmp_path, monkeypatch):
     _signed_in(monkeypatch)
     monkeypatch.setattr(
-        dl,
-        "download_images",
-        lambda *a, **k: (_ for _ in ()).throw(AssertionError("no images")),
+        dl, "download_images", lambda *a, **k: (_ for _ in ()).throw(AssertionError("no images"))
     )
     out = tmp_path / "out"
     res = _run(out, "--wave-number", "3", "--meta-only")
@@ -132,22 +139,19 @@ def test_meta_only_writes_the_wave_and_records_it(tmp_path, monkeypatch):
     assert json.loads((out / MANIFEST_NAME).read_text())["wave_number"] == 3
 
 
-def test_a_wave_with_no_scans_names_the_option_and_writes_nothing(
-    tmp_path, monkeypatch
-):
+def test_a_wave_with_no_scans_names_the_option_and_writes_nothing(tmp_path, monkeypatch):
     _signed_in(monkeypatch, scans=())
     out = tmp_path / "out"
     res = _run(out, "--wave-number", "7")
     assert res.exit_code != 0
     assert "No scans matched" in res.output
     assert "--wave-number" in res.output
+    assert "bloomctl cyl waves list" in res.output
     assert not (out / MANIFEST_NAME).exists()
     assert not (out / "scans.csv").exists()
 
 
-def test_a_wave_with_a_single_scan_is_a_usage_error_before_anything_else(
-    tmp_path, monkeypatch
-):
+def test_a_wave_with_a_single_scan_is_a_usage_error_before_anything_else(tmp_path, monkeypatch):
     def _must_not_run(*a, **k):
         raise AssertionError("must not get this far")
 
@@ -155,12 +159,13 @@ def test_a_wave_with_a_single_scan_is_a_usage_error_before_anything_else(
     monkeypatch.setattr("bloomctl.credentials.load_credentials", _must_not_run)
     monkeypatch.setattr(auth, "make_authed_client", _must_not_run)
     out = tmp_path / "out"
-    res = CliRunner().invoke(
-        cli, ["cyl", "download", str(out), "--scan-id", "5", "--wave-number", "3"]
-    )
-    assert res.exit_code == 2, res.output
-    assert "--wave-number" in res.output and "--scan-id" in res.output
-    assert not out.exists()
+    for wave in ("3", "0"):  # wave 0 must not slip past as "no wave"
+        res = CliRunner().invoke(
+            cli, ["cyl", "download", str(out), "--scan-id", "5", "--wave-number", wave]
+        )
+        assert res.exit_code == 2, res.output
+        assert "--wave-number" in res.output and "--scan-id" in res.output
+        assert not out.exists()
 
 
 # --- the wave in the manifest ------------------------------------------------
@@ -170,9 +175,11 @@ def test_another_wave_into_the_same_directory_is_refused(tmp_path, monkeypatch):
     out = tmp_path / "out"
     _signed_in(monkeypatch)
     assert _run(out, "--wave-number", "2").exit_code == 0
+    before = {p: (out / p).read_bytes() for p in (MANIFEST_NAME, "scans.csv")}
     res = _run(out, "--wave-number", "3")
     assert res.exit_code != 0
     assert "wave_number was 2, now 3" in res.output
+    assert {p: (out / p).read_bytes() for p in before} == before, "a refused run changes nothing"
 
 
 def test_a_whole_experiment_run_into_a_wave_directory_is_refused(tmp_path, monkeypatch):
@@ -199,9 +206,7 @@ def _old_manifest(out):
     (out / MANIFEST_NAME).write_text(json.dumps(old))
 
 
-def test_a_wave_into_an_old_whole_experiment_directory_is_refused(
-    tmp_path, monkeypatch
-):
+def test_a_wave_into_an_old_whole_experiment_directory_is_refused(tmp_path, monkeypatch):
     out = tmp_path / "out"
     _old_manifest(out)
     _signed_in(monkeypatch)
@@ -228,3 +233,4 @@ def test_the_same_wave_resumes_without_fetching_present_frames(tmp_path, monkeyp
     res = _run(out, "--wave-number", "3")
     assert res.exit_code == 0, res.output
     assert fresh.bucket.calls == 1, "only the frame that had failed is fetched"
+    assert [p.name for p in (out / "images").iterdir()] == ["Wave3"]

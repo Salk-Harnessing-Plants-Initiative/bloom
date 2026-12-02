@@ -7,11 +7,13 @@ import json
 from click.testing import CliRunner
 
 import bloomctl.auth as auth
+import bloomctl.cyl._experiment as exp
 import bloomctl.cyl.download as dl
+import bloomctl.cyl.waves as waves
 from bloomctl.cli import cli
 from bloomctl.credentials import Credentials
 
-AGE_NOTE = "scans with no recorded plant age are not counted or downloaded"
+AGE_NOTE = "scans with no recorded plant age are not counted, and a download without"
 
 # cyl_waves rows, out of order, with a wave that has no number or name.
 WAVES = [
@@ -56,8 +58,7 @@ class _Query:
         f = self.filters
         if self.table == "cyl_experiments":
             found = (
-                f[("eq", "id")] in self.client.experiments
-                and f.get(("is", "deleted_at")) == "null"
+                f[("eq", "id")] in self.client.experiments and f.get(("is", "deleted_at")) == "null"
             )
             return type("R", (), {"data": [{"id": f[("eq", "id")]}] if found else []})()
         if self.table == "cyl_waves":
@@ -66,10 +67,7 @@ class _Query:
         assert self.table == "cyl_scans_extended" and self.count_mode == "exact"
         self.client.count_calls.append(dict(f))
         wave_id = f.get(("eq", "wave_id"))
-        right = (
-            f.get(("gte", "plant_age_days")) == 0
-            and f.get(("lte", "plant_age_days")) == 1000
-        )
+        right = f.get(("gte", "plant_age_days")) == 0 and f.get(("lte", "plant_age_days")) == 1000
         count = self.client.counts.get(wave_id) if right and len(f) == 3 else 999_999
         return type("R", (), {"data": [], "count": count})()
 
@@ -138,14 +136,9 @@ def test_table_output(monkeypatch):
 
 
 def test_a_wave_with_no_scans_shows_zero(monkeypatch):
-    _signed_in(
-        monkeypatch,
-        _Client(waves=[{"id": 11, "number": 1, "name": "W"}], counts={11: 0}),
-    )
+    _signed_in(monkeypatch, _Client(waves=[{"id": 11, "number": 1, "name": "W"}], counts={11: 0}))
     res = _list("--experiment-id", "12", "--json")
-    assert json.loads(res.stdout) == [
-        {"wave_number": 1, "wave_name": "W", "scan_count": 0}
-    ]
+    assert json.loads(res.stdout) == [{"wave_number": 1, "wave_name": "W", "scan_count": 0}]
 
 
 def test_counts_use_the_wave_id_and_the_download_age_range(monkeypatch):
@@ -195,11 +188,9 @@ def test_an_experiment_chosen_by_name(monkeypatch):
 
     def _search(client, query, species=None):
         seen.append((query, species))
-        return [
-            {"id": 12, "name": "Drought", "species_name": "Soybean", "created_at": None}
-        ]
+        return [{"id": 12, "name": "Drought", "species_name": "Soybean", "created_at": None}]
 
-    monkeypatch.setattr(dl, "search_experiments", _search)
+    monkeypatch.setattr(exp, "search_experiments", _search)
     res = _list("--experiment-name", "drought", "--species", "Soybean", "--json")
     assert res.exit_code == 0, res.output
     assert seen == [("drought", "Soybean")]
@@ -213,20 +204,13 @@ def test_a_name_with_no_match_or_several(monkeypatch):
         (
             [
                 {"id": 6, "name": "x A", "species_name": "Soybean", "created_at": None},
-                {
-                    "id": 18,
-                    "name": "x B",
-                    "species_name": "Soybean",
-                    "created_at": None,
-                },
+                {"id": 18, "name": "x B", "species_name": "Soybean", "created_at": None},
             ],
             "narrow it (--species) or pass --experiment-id",
         ),
     ):
         _signed_in(monkeypatch, _Client())
-        monkeypatch.setattr(
-            dl, "search_experiments", lambda c, q, species=None, r=rows: r
-        )
+        monkeypatch.setattr(exp, "search_experiments", lambda c, q, species=None, r=rows: r)
         res = _list("--experiment-name", "x")
         assert res.exit_code != 0
         assert expected in res.output
@@ -245,3 +229,33 @@ def test_selector_usage_errors_come_before_signing_in(monkeypatch):
     ):
         res = _list(*args)
         assert res.exit_code == 2, (args, res.output)
+
+
+def _table_rows(out):
+    """Data rows of a rich table as lists of stripped cells (header and borders dropped)."""
+    rows = [
+        [cell.strip() for cell in line.strip().strip("│").split("│")]
+        for line in out.splitlines()
+        if line.strip().startswith("│")
+    ]
+    return [r for r in rows if r != ["Wave", "Name", "Scans"]]
+
+
+def test_table_rows_hold_each_waves_cells_in_order(monkeypatch):
+    _signed_in(monkeypatch, _Client())
+    res = _list("--experiment-id", "12")
+    assert res.exit_code == 0, res.output
+    assert _table_rows(res.stdout) == [["1", "Wave 1", "40"], ["2", "Wave 2", "35"], ["", "", "5"]]
+
+
+def test_the_count_window_is_the_download_default_window():
+    """`waves list` counts what a download of that wave fetches, so the windows must agree."""
+    import inspect
+
+    options = {p.name: p.default for p in dl.download.params}
+    assert (waves.AGE_MIN, waves.AGE_MAX) == (options["plant_age_min"], options["plant_age_max"])
+    fetch = inspect.signature(dl.fetch_scans).parameters
+    assert (waves.AGE_MIN, waves.AGE_MAX) == (
+        fetch["plant_age_min"].default,
+        fetch["plant_age_max"].default,
+    )

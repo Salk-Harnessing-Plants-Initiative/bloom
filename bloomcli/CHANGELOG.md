@@ -19,6 +19,7 @@ and this project uses [PEP 440](https://peps.python.org/pep-0440/) versioning
   folder filled for one wave refuses another wave or a whole-experiment run. A folder made with
   `--wave-number` needs this version or later to resume: an older bloomctl doesn't know the wave
   and would add the rest of the experiment to it.
+- `cyl download --limit` help says a limited sample isn't a fixed set of scans between runs.
 
 ### Fixed
 

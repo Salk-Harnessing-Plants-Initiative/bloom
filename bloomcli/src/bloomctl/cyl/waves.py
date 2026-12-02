@@ -13,17 +13,18 @@ import click
 from .._output import MACHINE_FORMATS, print_table, render, resolve_output_format
 from .._postgrest import queried
 from ..credentials import DEFAULT_PROFILE
+from ._experiment import PLANT_AGE_MAX_DEFAULT, PLANT_AGE_MIN_DEFAULT, resolve_experiment_id
 
 WAVE_COLUMNS = ["Wave", "Name", "Scans"]
 WAVE_FIELDS = ["wave_number", "wave_name", "scan_count"]
 
 # cyl download's default plant-age range (its --plant-age-min / --plant-age-max defaults).
-AGE_MIN = 0
-AGE_MAX = 1000
+AGE_MIN = PLANT_AGE_MIN_DEFAULT
+AGE_MAX = PLANT_AGE_MAX_DEFAULT
 AGE_NOTE = (
     f"Scan counts include only scans with a plant age from {AGE_MIN} to {AGE_MAX} days, the range "
-    "cyl download fetches by default; scans with no recorded plant age are not counted or "
-    "downloaded."
+    "cyl download fetches by default; scans with no recorded plant age are not counted, and a "
+    "download without --plant-qr-code leaves them out."
 )
 
 
@@ -80,9 +81,7 @@ def wave_sort_key(wave: dict[str, Any]) -> tuple[bool, int, int]:
 
 def wave_label(wave: dict[str, Any]) -> str:
     number = wave.get("number")
-    return (
-        f"wave {number}" if number is not None else f"the wave with id {wave.get('id')}"
-    )
+    return f"wave {number}" if number is not None else f"the wave with id {wave.get('id')}"
 
 
 def build_wave_record(wave: dict[str, Any], scan_count: int) -> dict[str, Any]:
@@ -113,9 +112,7 @@ def build_wave_row(record: dict[str, Any]) -> list[str]:
     default=None,
     help="The experiment, by name (case-insensitive substring), as in `cyl download`.",
 )
-@click.option(
-    "--species", default=None, help="Narrow --experiment-name to one species."
-)
+@click.option("--species", default=None, help="Narrow --experiment-name to one species.")
 @click.option(
     "--output",
     "output_fmt",
@@ -144,32 +141,21 @@ def list_waves(
     Pick a wave for `bloomctl cyl download --wave-number`.
     """
     from ..cli import _authed_client
-    from . import download as _download
-    from ._experiment import resolve_experiment_id
 
     if (experiment_id is None) == (experiment_name is None):
-        raise click.UsageError(
-            "Pass exactly one of --experiment-id or --experiment-name."
-        )
+        raise click.UsageError("Pass exactly one of --experiment-id or --experiment-name.")
     if species and experiment_name is None:
         raise click.UsageError("--species only applies with --experiment-name.")
-    output_fmt = resolve_output_format(
-        output_fmt, as_json
-    )  # --json aliases --output json
+    output_fmt = resolve_output_format(output_fmt, as_json)  # --json aliases --output json
 
     client = _authed_client(profile)
     if experiment_name is not None:
-        experiment_id = resolve_experiment_id(
-            client, experiment_name, species, search=_download.search_experiments
-        )
-    elif not queried(
-        "the experiment", lambda: experiment_exists(client, experiment_id)
-    ):
+        experiment_id = resolve_experiment_id(client, experiment_name, species)
+    elif not queried("the experiment", lambda: experiment_exists(client, experiment_id)):
         raise click.ClickException(f"Experiment {experiment_id} not found.")
 
     found = sorted(
-        queried("the waves", lambda: fetch_waves(client, experiment_id)),
-        key=wave_sort_key,
+        queried("the waves", lambda: fetch_waves(client, experiment_id)), key=wave_sort_key
     )
     records = []
     for wave in found:
@@ -178,9 +164,7 @@ def list_waves(
             lambda w=wave: count_wave_scans(client, w["id"]),
         )
         if count is None:
-            raise click.ClickException(
-                f"Bloom returned no scan count for {wave_label(wave)}."
-            )
+            raise click.ClickException(f"Bloom returned no scan count for {wave_label(wave)}.")
         records.append(build_wave_record(wave, count))
 
     if output_fmt:

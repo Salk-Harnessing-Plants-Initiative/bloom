@@ -56,6 +56,12 @@ from .._storage import (
 )
 from ..credentials import DEFAULT_PROFILE
 from ..errors import describe
+from ._experiment import (  # search_experiments is re-exported: tests patch it here
+    PLANT_AGE_MAX_DEFAULT,
+    PLANT_AGE_MIN_DEFAULT,
+    resolve_experiment_id,
+    search_experiments,
+)
 
 # Cylinder frames live in the `images` bucket. Passed explicitly on every fetch — the shared
 # storage helper has no default, so no command can read another method's bucket by omission.
@@ -192,8 +198,8 @@ def fetch_scans(
     experiment_id: int,
     *,
     plant_qr_code: str | None = None,
-    plant_age_min: int = 0,
-    plant_age_max: int = 1000,
+    plant_age_min: int = PLANT_AGE_MIN_DEFAULT,
+    plant_age_max: int = PLANT_AGE_MAX_DEFAULT,
     wave_number: int | None = None,
     limit: int = 100000,
 ) -> list[dict[str, Any]]:
@@ -206,18 +212,6 @@ def fetch_scans(
     else:
         query = query.gte("plant_age_days", plant_age_min).lte("plant_age_days", plant_age_max)
     return query.limit(limit).execute().data or []
-
-def search_experiments(client: Any, query: str, species: str | None = None) -> list[dict[str, Any]]:
-    """Server-side experiment name search via the cyl_experiment_search RPC (trigram-indexed).
-
-    The query (and optional species) are passed as bound RPC arguments — never concatenated into
-    SQL — so no user text can alter the query. Returns matching live experiments (id, name,
-    species_name, created_at), capped server-side.
-    """
-    params: dict[str, Any] = {"p_query": query}
-    if species:
-        params["p_species"] = species
-    return client.rpc("cyl_experiment_search", params).execute().data or []
 
 def fetch_scan(client: Any, scan_id: Any) -> dict[str, Any] | None:
     """Single cyl_scans_extended row for one scan_id, or None if not found."""
@@ -471,7 +465,7 @@ def download_images(
     "--plant_age_min",
     "plant_age_min",
     type=int,
-    default=0,
+    default=PLANT_AGE_MIN_DEFAULT,
     show_default=True,
     help="Minimum plant age in days.",
 )
@@ -480,7 +474,7 @@ def download_images(
     "--plant_age_max",
     "plant_age_max",
     type=int,
-    default=1000,
+    default=PLANT_AGE_MAX_DEFAULT,
     show_default=True,
     help="Maximum plant age in days.",
 )
@@ -531,7 +525,6 @@ def download(
     (--scan-id): metadata (scans.csv) and per-frame images."""
     from .. import auth
     from ..credentials import load_credentials
-    from ._experiment import resolve_experiment_id
 
     # Exactly one primary selector.
     if [experiment_id is not None, scan_id is not None, experiment_name is not None].count(
@@ -590,6 +583,11 @@ def download(
         raise click.ClickException(
             "No scans matched, so there is nothing to download. Check the experiment and any "
             "--plant-qr-code / --plant-age-min / --plant-age-max / --wave-number filters."
+            + (
+                " Run `bloomctl cyl waves list` to see the experiment's waves."
+                if wave_number is not None
+                else ""
+            )
         )
 
     out = Path(out_dir)

@@ -422,7 +422,8 @@ bloomctl cyl qc list-sets --output csv
   menu when omitted).
 - `waves list` — an experiment's waves with scan counts (`--experiment-id`, or
   `--experiment-name` [`--species`]). Counts use `cyl download`'s default age window, so a
-  wave's count is what `--wave-number` downloads; a note on stderr says so.
+  wave's count is what `--wave-number` downloads; a note on stderr says so. A wave with no number
+  is listed (blank Wave cell) but can't be chosen with `--wave-number`.
 - `accessions sample-counts` — plant count per accession per species, **pooled across all
   experiments** (a total headcount, not a per-experiment replicate count).
 - `datasets list` / `get` — trait datasets (filter by `--experiment`); `get <name>` shows one

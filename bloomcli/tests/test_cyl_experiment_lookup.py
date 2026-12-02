@@ -7,12 +7,7 @@ from bloomctl.cyl._experiment import resolve_experiment_id
 
 
 def _row(id, name, species="Soybean"):
-    return {
-        "id": id,
-        "name": name,
-        "species_name": species,
-        "created_at": "2026-01-15T00:00",
-    }
+    return {"id": id, "name": name, "species_name": species, "created_at": "2026-01-15T00:00"}
 
 
 def _search(rows, seen=None):
@@ -66,9 +61,7 @@ def test_search_errors_become_clean_messages():
     from postgrest import APIError
 
     def boom(client, query, species=None):
-        raise APIError(
-            {"message": "search query too long (max 200 characters)", "code": "P0001"}
-        )
+        raise APIError({"message": "search query too long (max 200 characters)", "code": "P0001"})
 
     with pytest.raises(click.ClickException) as exc:
         resolve_experiment_id(object(), "x" * 201, None, search=boom)
