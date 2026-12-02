@@ -10,6 +10,12 @@ and this project uses [PEP 440](https://peps.python.org/pep-0440/) versioning
 
 ### Added
 
+- `scrna de load <dataset> <file> --key KEY [--genotypes G1 G2]` adds a differential expression
+  result to a loaded dataset, from the file it was loaded from (checked by fingerprint). It
+  takes each cluster against the rest, each against one cluster, or, with `--genotypes`, two
+  genotypes within each cluster, checked against the block's own group and reference; a
+  cluster whose column has no results is stored as not tested, and one with no column gets no
+  row. A rerun continues a stopped load.
 - `cyl waves list` shows an experiment's waves with each wave's number, name and scan count
   (`--experiment-id`, or `--experiment-name` with `--species`; table, `--output csv|json`). Counts
   use `cyl download`'s default age window (0–1000 days), so they match what a wave download
