@@ -1,14 +1,27 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 
+import { GenomeGenePanel } from "@/components/genome-gene-panel";
 import { GenomeGeneSearch } from "@/components/genome-gene-search";
+import { GenomePicker } from "@/components/genome-picker";
 import JBrowseClient from "@/components/jbrowse-client";
 import type { LoadedBrowserConfig } from "@/lib/jbrowse/bloom-genomes";
-import { goToGene, openAssemblies, openPicks, searchedGenomes, type BrowserSession } from "@/lib/jbrowse/browser-session";
-import { browserLink, type GenePlace } from "@/lib/jbrowse/gene-links";
+import { DATASETS_PARAM, datasetsAddress, parseDatasetsParam, withShownDatasets } from "@/lib/jbrowse/browser-datasets";
+import {
+  contigLengths,
+  goToGene,
+  openAssemblies,
+  openPicks,
+  replaceViews,
+  searchedGenomes,
+  type BrowserSession,
+} from "@/lib/jbrowse/browser-session";
+import { browserLink, genomeLink, type GenePlace } from "@/lib/jbrowse/gene-links";
+import { genomeChoices, viewsForGenome } from "@/lib/jbrowse/genome-choice";
 import { bloomTracks } from "@/lib/jbrowse/launch";
+import { selectedGene, type SelectedGene } from "@/lib/jbrowse/selected-gene";
 import { picksLink, type PicksPlan } from "@/lib/jbrowse/several-genes";
 
 const reason = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -20,14 +33,33 @@ export function GenomeBrowserView({ loaded, picks }: { loaded: LoadedBrowserConf
   const [openGenomes, setOpenGenomes] = useState<string[]>([]);
   const [problem, setProblem] = useState<string | null>(null);
   const [defaultGenome, setDefaultGenome] = useState<string | null>(null);
+  const [ready, setReady] = useState(false);
+  const [selected, setSelected] = useState<SelectedGene | null>(null);
+  // Read from the address once; the panel's picker changes it from then on.
+  const [datasetIds, setDatasetIds] = useState<number[]>(() =>
+    typeof window === "undefined" ? [] : parseDatasetsParam(new URLSearchParams(window.location.search).get(DATASETS_PARAM)),
+  );
+  const choices = useMemo(() => genomeChoices(loaded), [loaded]);
+
+  const onSelect = useCallback(() => {
+    const next = selectedGene(session.current, loaded.bloomBuilds);
+    setSelected((now) => (now?.assembly === next?.assembly && now?.gene === next?.gene ? now : next));
+  }, [loaded.bloomBuilds]);
+  const onDatasetsChange = useCallback((ids: number[]) => {
+    setDatasetIds(ids);
+    window.history.replaceState(null, "", datasetsAddress(window.location.pathname + window.location.search, ids));
+  }, []);
 
   const refresh = useCallback(() => {
     const next = openAssemblies(session.current);
     setOpenGenomes((now) => (now.join("\n") === next.join("\n") ? now : next));
+    // A gene of a genome no longer open is no longer shown.
+    setSelected((now) => (now && !next.includes(now.assembly) ? null : now));
   }, []);
   const onSession = useCallback(
     (s: BrowserSession) => {
       session.current = s;
+      setReady(true);
       refresh();
     },
     [refresh],
@@ -56,7 +88,7 @@ export function GenomeBrowserView({ loaded, picks }: { loaded: LoadedBrowserConf
       }
       try {
         await openPicks(session.current, assembly, places, bloomTracks(assembly));
-        window.history.replaceState(null, "", link);
+        window.history.replaceState(null, "", withShownDatasets(link, window.location.search));
       } catch (err) {
         console.error("[genome browser] opening picks", err);
         setProblem(`The picked genes could not be opened: ${reason(err)}`);
@@ -65,16 +97,47 @@ export function GenomeBrowserView({ loaded, picks }: { loaded: LoadedBrowserConf
     [router],
   );
 
+  const onChooseGenome = useCallback(
+    async (assembly: string) => {
+      setProblem(null);
+      const s = session.current;
+      if (!s) return;
+      try {
+        const views = viewsForGenome(loaded, assembly, await contigLengths(s, assembly));
+        if (!views) throw new Error("its chromosomes could not be read.");
+        replaceViews(s, assembly, views);
+        setDefaultGenome(null);
+        // The clicked gene was in the replaced genome; another version has its own datasets.
+        s.clearSelection?.();
+        setSelected(null);
+        setDatasetIds([]);
+        window.history.replaceState(null, "", genomeLink(assembly, views[views.length - 1].loc));
+      } catch (err) {
+        console.error("[genome browser] choosing a genome", err);
+        setProblem(`${assembly} could not be opened: ${reason(err)}`);
+      }
+    },
+    [loaded],
+  );
+
   return (
     <>
-      {loaded.bloomGenomes.length > 0 && (
-        <GenomeGeneSearch
-          bloomBuilds={loaded.bloomBuilds}
-          openGenomes={searchedGenomes(openGenomes, defaultGenome)}
-          onGoTo={onGoTo}
-          onOpenTogether={onOpenTogether}
+      <div className="flex flex-wrap items-start gap-3 px-4">
+        <GenomePicker
+          choices={choices}
+          value={openGenomes.length === 1 ? openGenomes[0] : ""}
+          disabled={!ready}
+          onChoose={onChooseGenome}
         />
-      )}
+        {loaded.bloomGenomes.length > 0 && (
+          <GenomeGeneSearch
+            bloomBuilds={loaded.bloomBuilds}
+            openGenomes={searchedGenomes(openGenomes, defaultGenome)}
+            onGoTo={onGoTo}
+            onOpenTogether={onOpenTogether}
+          />
+        )}
+      </div>
       {problem && <p className="px-4 text-sm text-red-700">{problem}</p>}
       <JBrowseClient
         loaded={loaded}
@@ -82,7 +145,16 @@ export function GenomeBrowserView({ loaded, picks }: { loaded: LoadedBrowserConf
         onSession={onSession}
         onChange={refresh}
         onDefaultOpened={setDefaultGenome}
+        onSelect={onSelect}
       />
+      {loaded.bloomGenomes.length > 0 && (
+        <GenomeGenePanel
+          selected={selected}
+          bloomBuilds={loaded.bloomBuilds}
+          datasetIds={datasetIds}
+          onDatasetsChange={onDatasetsChange}
+        />
+      )}
     </>
   );
 }

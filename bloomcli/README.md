@@ -60,6 +60,9 @@ docker run --rm ghcr.io/salk-harnessing-plants-initiative/bloomctl:staging \
   annotation (a `bloom-annotation/1` file from the GO and pathway workflow) as its next build, or
   fetch its ready build, checked against Bloom's record. Download exits 4 while a build is still
   uploading and 3 when there is none.
+- **[write]** `bloomctl scrna de load <dataset> <file> --key KEY [--genotypes G1 G2]` — add a
+  differential expression result from the file a dataset was loaded from. See
+  [below](#bloomctl-scrna-de-load).
 - **[write]** `bloomctl scrna enrichment upload <file> --build-id N [--run-id R]` — record a
   dataset's GO and pathway enrichment (`bloom-enrichment/1`) against an annotation build, linking
   the dataset to the build's genome version when it has none.
@@ -112,6 +115,9 @@ docker run --rm ghcr.io/salk-harnessing-plants-initiative/bloomctl:staging \
   experiment. Pass `--experiment-id N` (scriptable), or omit it to **pick an
   experiment from a menu** (needs a terminal). `--output csv|json` for
   machine-readable output.
+- **[read]** `bloomctl cyl waves list` — an experiment's waves (number, name, scan count), by
+  `--experiment-id N` or `--experiment-name "<text>"` [`--species`]. `--output csv|json` for
+  machine-readable output. Pick a wave for `cyl download --wave-number`.
 - **[read]** `bloomctl cyl accessions sample-counts` — plant count per accession, per
   species. Filter with `--species NAME` (scriptable) or `--species-menu` to **pick a
   species from a menu** (needs a terminal); omit both for all species. `--output csv|json`
@@ -176,12 +182,14 @@ bloomctl cyl experiments list --species-menu
 
 # 3. (optional) Sanity-check the contents before pulling gigabytes of images:
 bloomctl cyl accessions list --experiment-id 42       # which accessions are in it
+bloomctl cyl waves list --experiment-id 42            # which waves, and how many scans each
 bloomctl cyl accessions sample-counts --species-menu  # plant count per accession (pick a species)
 bloomctl cyl datasets list --experiment-id 42         # any trait datasets already built
 
 # 4. Download it — metadata only first to preview, then the full pull:
 bloomctl cyl download ./soy-drought --experiment-id 42 --meta-only   # scans.csv only
 bloomctl cyl download ./soy-drought --experiment-id 42               # scans.csv + all frames
+bloomctl cyl download ./soy-drought-w3 --experiment-id 42 --wave-number 3   # just wave 3
 #    …or without ever looking up the id:
 bloomctl cyl download ./soy-drought --experiment-name "drought" --species Soybean
 ```
@@ -200,7 +208,7 @@ image, into `<out_dir>`.
 bloomctl cyl download <out_dir>
   ( --experiment-id N | --scan-id N | --experiment-name "<text>" [--species <name>] )
   [--meta-only] [--plant-qr-code QR] [--plant-age-min D] [--plant-age-max D]
-  [--limit N] [-n/--workers N] [-p/--profile PROFILE]
+  [--wave-number N] [--limit N] [-n/--workers N] [-p/--profile PROFILE]
 ```
 
 Pick **exactly one** target:
@@ -215,8 +223,14 @@ Pick **exactly one** target:
   - no match → a clear error.
 
 Other options: `--meta-only` (write `scans.csv`, skip images), `--plant-qr-code` (one plant),
-`--plant-age-min/--plant-age-max` (age window in days, default 0–1000), `--limit` (sample at
-most this many scans, default 100000 — see below).
+`--plant-age-min/--plant-age-max` (age window in days, default 0–1000), `--wave-number` (one
+wave; see `cyl waves list`), `--limit` (sample at most this many scans, default 100000 — see
+below).
+
+`--wave-number` works with the age window, or with `--plant-qr-code` (which, as before, replaces
+the age window). It can't be combined with `--scan-id`. The wave is recorded with the download,
+so a folder filled for one wave refuses a different wave or a whole-experiment run; give each
+wave its own folder. The default age window leaves out scans with no recorded plant age.
 
 ```bash
 # by id, or just by name
@@ -228,6 +242,10 @@ bloomctl cyl download ./out --experiment-name soy --species Soybean --meta-only
 
 # a single scan
 bloomctl cyl download ./out --scan-id 9001
+
+# list the waves, then download one
+bloomctl cyl waves list --experiment-id 42
+bloomctl cyl download ./out-wave3 --experiment-id 42 --wave-number 3
 ```
 
 ### Download speed (`--workers`)
@@ -405,6 +423,10 @@ bloomctl cyl qc list-sets --output csv
   warns on stderr if it's hit).
 - `accessions list` — accessions used in one experiment; hybrid selector (`--experiment-id`, or a
   menu when omitted).
+- `waves list` — an experiment's waves with scan counts (`--experiment-id`, or
+  `--experiment-name` [`--species`]). Counts use `cyl download`'s default age window, so a
+  wave's count is what `--wave-number` downloads; a note on stderr says so. A wave with no number
+  is listed (blank Wave cell) but can't be chosen with `--wave-number`.
 - `accessions sample-counts` — plant count per accession per species, **pooled across all
   experiments** (a total headcount, not a per-experiment replicate count).
 - `datasets list` / `get` — trait datasets (filter by `--experiment`); `get <name>` shows one
@@ -536,6 +558,31 @@ bloomctl scrna hdf5 list -p staging                                  # what is s
 bloomctl scrna hdf5 list myb41 -p staging                            # by dataset name
 bloomctl scrna hdf5 list --file myb41_transgene_load.h5ad -p staging # is this one stored?
 ```
+
+### The input file
+
+| Part of the h5ad | What it holds | Needed | MYB41 example |
+|---|---|---|---|
+| `X` | expression per cell × gene, as `uns['normalization']` describes | yes | log1p of counts per 10,000 |
+| `layers['counts']` | raw counts | optional | yes |
+| `obs` | one row per cell: a cluster column (`--annotation`), a sample column (`--sample-column`), optionally a genotype column (`--genotype-column`) | yes | `cluster`, `library` |
+| `var` | one row per gene, gene IDs as the species' annotation writes them | yes | `AT1G01010`, … |
+| `obsm['X_umap']` | 2-D UMAP coordinates, one row per cell | yes | yes |
+| `uns['normalization']` | how `X` was made: `transform`, `scaling`, `target_sum`, `counts_layer` | yes | `log1p`, `library_size`, `10000`, `counts` |
+| `uns[<DE key>]` | a DE result in scanpy's `rank_genes_groups` layout, one column per cluster | optional | `de_cluster`, `de_genotype_*` |
+
+A DE result is loaded by `hdf5 upload --de-key` (each cluster against the rest) or later by
+[`scrna de load`](#bloomctl-scrna-de-load) (against the rest, against one cluster, or two
+genotypes within each cluster). A genotype result must say which genotype is which in its
+`params`, spelled exactly as the dataset's genotypes are (capitals and hyphens included);
+without them the block is refused:
+
+| `params` field | Must contain | MYB41 example (`--genotypes pFACT Col-0`) |
+|---|---|---|
+| `group` | G1, the genotype tested | "pFACT nuclei of the same cluster" |
+| `reference` | G2, the genotype it is compared with | "Col-0 nuclei of the same cluster" |
+
+The checks below say what each part must satisfy.
 
 **Upload** stores the file and loads the dataset from it — its cells and each gene's counts —
 so the explorer can show them and colour them by any gene. It needs a writer or admin login, or the pipeline's (`bloom_workflows`).
@@ -764,6 +811,43 @@ Notes:
 - The DE is written after the counts and before the dataset is finished, so a stopped load
   continues it.
 - The Cell Ranger pipeline passes `--de-key de`.
+
+## `bloomctl scrna de load`
+
+Adds a differential expression result to a dataset that is already loaded. The result is a
+`rank_genes_groups` block in `uns[KEY]` of the file the dataset was loaded from; a different
+file is refused with the fingerprint the dataset expects. Each call loads one block as one DE
+run, and it shows on the expression page's DE tab under each cell type's Comparison picker.
+
+```bash
+# MYB41: pFACT vs Col-0 within each cluster (one call per block)
+bloomctl scrna de load 19 MYB41_snRNAseq_final_bloom.h5ad \
+  --key de_genotype_pFACT_vs_Col0 --genotypes pFACT Col-0 -p prod-writer --dry-run
+```
+
+The block's shape decides what is stored:
+
+| Block | Stored per cell type | Options |
+|---|---|---|
+| `reference = "rest"` | `<type>_vs_rest`, plus the cell-type panel's markers | none |
+| `reference` = a cell type, e.g. `"c5"` | `<type>_vs_c5`, under the tested type | none |
+| one column per cell type, two genotypes | `G1_vs_G2` with each genotype's cell count | `--genotypes G1 G2` |
+
+The block is laid out as [the input file](#the-input-file) describes. Rules when loading:
+
+- FILE must be the file the dataset was loaded from (checked by fingerprint).
+- One block per call; each block becomes its own DE run.
+- `--genotypes G1 G2` must match the block's `group` and `reference` in that order; the wrong
+  order or the wrong key is refused. The fold change is positive when higher in G1.
+- `group` and `reference` must each name one recorded genotype, spelled as in the cells. A
+  name inside a longer recorded one counts as the longer one ("myb41 myb53 nuclei" is
+  `myb41 myb53`, not `myb41`), and a phrase naming two genotypes is refused.
+- Run with `--dry-run` first and check the two genotype lines it prints.
+- A cluster whose column is all NaN (too few cells) is stored as not tested, with its cell
+  counts; a cluster with no column gets no row.
+- Running the same command again continues a stopped load and writes nothing twice.
+- Needs a writer or admin login. The pipeline's account can only add DE while it is still
+  loading a dataset.
 
 **List** needs any login. It reports what the bucket holds — each object's fingerprint,
 its size in bytes, when it arrived, and the dataset recording that fingerprint, where one

@@ -10,10 +10,10 @@ a caller uses once it already has a specific
 ``(experiment, tool_class, run_ref)`` in hand.
 
 ``list_experiment_sources`` (bloom#626) is a fifth core tool, a thin
-isinstance-gated shim over ``SourceSelectable.list_sources()``: an
-occasional discovery aid a caller reaches for after
-``qc_clean``/``qc_inspect``/``load_experiment_data`` flags more than one raw
-source.
+isinstance-gated shim over ``SourceSelectable.list_sources()``, for pinning
+one raw source. ``list_experiment_recipes`` (bloom#936) is a sixth, over
+``RecipeSelectable.list_recipes()``: the recipes an unpinned raw read chooses
+between, with their scan counts and plant ages.
 
 The server mounts this section into the combined ``/mcp`` surface (tools appear
 namespaced ``core_<name>``) and serves it at its own ``/core/mcp`` URL.
@@ -28,6 +28,7 @@ from . import (
     get_download_links,
     list_available_experiments,
     list_existing_analyses,
+    list_experiment_recipes,
     list_experiment_sources,
     load_experiment_data,
 )
@@ -42,4 +43,5 @@ register(
     list_existing_analyses.list_existing_analyses,
     get_download_links.get_download_links,
     list_experiment_sources.list_experiment_sources,
+    list_experiment_recipes.list_experiment_recipes,
 )

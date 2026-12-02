@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 
 import type { LoadedBrowserConfig } from "@/lib/jbrowse/bloom-genomes";
 import { contigLengths, openEmptyView, openPicks, openViews, type BrowserSession } from "@/lib/jbrowse/browser-session";
+import { withShownDatasets } from "@/lib/jbrowse/browser-datasets";
 import { genomeLink } from "@/lib/jbrowse/gene-links";
 import { defaultViews, launchPlan, launchTarget, namesNothing, picksToOpen, type ViewToOpen } from "@/lib/jbrowse/launch";
 import type { PicksPlan } from "@/lib/jbrowse/several-genes";
@@ -33,6 +34,8 @@ export interface JBrowseProps {
   onChange?: () => void;
   /** Called with the genome the page opened by itself, when the link named none. */
   onDefaultOpened?: (assembly: string) => void;
+  /** Called whenever the member selects a feature, or clears the selection. */
+  onSelect?: () => void;
 }
 
 const reason = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -44,13 +47,15 @@ async function readDefaultViews(session: BrowserSession, assembly: string): Prom
   return views;
 }
 
-function JBrowse({ loaded, picks, onSession, onChange, onDefaultOpened }: JBrowseProps) {
+function JBrowse({ loaded, picks, onSession, onChange, onDefaultOpened, onSelect }: JBrowseProps) {
   const onSessionRef = useRef(onSession);
   const onChangeRef = useRef(onChange);
   const onDefaultRef = useRef(onDefaultOpened);
+  const onSelectRef = useRef(onSelect);
   onSessionRef.current = onSession;
   onChangeRef.current = onChange;
   onDefaultRef.current = onDefaultOpened;
+  onSelectRef.current = onSelect;
   const searchParams = useSearchParams();
   const plan = launchPlan(launchTarget(searchParams), loaded, namesNothing(searchParams));
   // Read when the browser is made: a later address change (picks opened in place) keeps it.
@@ -67,6 +72,7 @@ function JBrowse({ loaded, picks, onSession, onChange, onDefaultOpened }: JBrows
 
   useEffect(() => {
     let live = true;
+    let stopWatchingSelection: (() => void) | undefined;
     // Dynamically import JBrowse modules only on client side
     const loadJBrowse = async () => {
       try {
@@ -84,6 +90,13 @@ function JBrowse({ loaded, picks, onSession, onChange, onDefaultOpened }: JBrows
         const state = createViewState({ config, onChange: () => onChangeRef.current?.() });
         const { pluginManager } = getEnv(state);
         const session = state.session;
+        // The selection is not in the session's snapshot, so onChange misses it; JBrowse's own
+        // mobx (one copy, or the reaction never fires) reports it instead.
+        const { reaction } = pluginManager.jbrequire("mobx");
+        stopWatchingSelection = reaction(
+          () => session.selection,
+          () => onSelectRef.current?.(),
+        );
         const { plan: target, picks: picked } = launch.current;
 
         // The default views are read and added before anything is shown, so the search cannot
@@ -95,7 +108,8 @@ function JBrowse({ loaded, picks, onSession, onChange, onDefaultOpened }: JBrows
             const views = await readDefaultViews(session, target.assembly);
             if (!live) return;
             openViews(session, target.assembly, views);
-            window.history.replaceState(null, "", genomeLink(target.assembly, views[views.length - 1].loc));
+            const link = genomeLink(target.assembly, views[views.length - 1].loc);
+            window.history.replaceState(null, "", withShownDatasets(link, window.location.search));
             onDefaultRef.current?.(target.assembly);
           } catch (err) {
             if (!live) return;
@@ -155,6 +169,7 @@ function JBrowse({ loaded, picks, onSession, onChange, onDefaultOpened }: JBrows
     loadJBrowse();
     return () => {
       live = false;
+      stopWatchingSelection?.();
     };
   }, [config, retryCount]);
 

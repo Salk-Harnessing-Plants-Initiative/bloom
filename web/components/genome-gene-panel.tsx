@@ -1,0 +1,264 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useMemo, useRef, useState } from "react";
+
+import type { ClusterRow } from "@/components/expression-lib/cluster-expression";
+import { addDataset, chooseDatasets, readVersionDatasets, type BrowserDataset } from "@/lib/jbrowse/browser-datasets";
+import { genesPageLink, readCandidate, type Candidate } from "@/lib/jbrowse/gene-candidate";
+import {
+  datasetExpression,
+  datasetPageReads,
+  readBrowserGene,
+  type BrowserGene,
+  type DatasetExpression,
+} from "@/lib/jbrowse/gene-expression";
+import { orthobrowserLink } from "@/lib/jbrowse/gene-links";
+import type { SelectedGene } from "@/lib/jbrowse/selected-gene";
+import { createClientSupabaseClient } from "@/lib/supabase/client";
+
+const LINK = "rounded border border-lime-600 px-1.5 py-0.5 text-lime-700 hover:bg-lime-50";
+const BUTTON = "rounded border border-stone-300 px-2 py-0.5 hover:bg-stone-50 disabled:opacity-50";
+
+const reason = (err: unknown) => (err instanceof Error ? err.message : String(err));
+const percent = (share: number) => `${(share * 100).toFixed(1)}%`;
+const clusterLabel = (row: ClusterRow) =>
+  row.ordinal === null ? "No cluster" : row.name ? `${row.cluster_id} · ${row.name}` : row.cluster_id;
+
+type Loading<T> = { state: "loading" } | { state: "done"; value: T } | { state: "failed"; message: string };
+
+/** Runs `read` whenever `key` changes, dropping answers for an earlier key. */
+function useRead<T>(key: string | null, read: () => Promise<T>): Loading<T> | null {
+  const [result, setResult] = useState<{ key: string; value: Loading<T> } | null>(null);
+  const readRef = useRef(read);
+  readRef.current = read;
+  useEffect(() => {
+    if (key === null) return;
+    let live = true;
+    readRef.current().then(
+      (value) => live && setResult({ key, value: { state: "done", value } }),
+      (err) => live && setResult({ key, value: { state: "failed", message: reason(err) } }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [key]);
+  if (key === null) return null;
+  return result?.key === key ? result.value : { state: "loading" };
+}
+
+/** Bloom's information on the gene selected in the browser: HPI candidate status, orthologs, and
+ * its single-cell expression per cluster in each shown dataset. */
+export function GenomeGenePanel({
+  selected,
+  bloomBuilds,
+  datasetIds,
+  onDatasetsChange,
+}: {
+  selected: SelectedGene | null;
+  bloomBuilds: Record<string, number>;
+  /** The datasets the address names; empty shows the newest on the version. */
+  datasetIds: number[];
+  onDatasetsChange: (ids: number[]) => void;
+}) {
+  const supabase = useMemo(() => createClientSupabaseClient(), []);
+  const reads = useMemo(() => datasetPageReads(), []);
+  const buildId = selected ? bloomBuilds[selected.assembly] : undefined;
+  const geneKey = selected && buildId !== undefined ? `${buildId}\n${selected.gene}` : null;
+
+  const gene = useRead(geneKey, () => readBrowserGene(supabase, buildId!, selected!.gene));
+  const version = useRead(buildId === undefined ? null : String(buildId), () => readVersionDatasets(supabase, buildId!));
+  const candidate = useRead(geneKey, () => readCandidate(supabase, selected!.gene));
+
+  if (!selected) {
+    return <p className="px-4 text-sm text-stone-500">Click a gene in a Bloom genome to see Bloom&apos;s information on it.</p>;
+  }
+  if (gene?.state === "done" && gene.value === null) return null; // a feature of another track
+  if (gene?.state === "failed") return <p className="px-4 text-sm text-red-700">{gene.message}</p>;
+  if (gene?.state !== "done" || !gene.value) return <p className="px-4 text-sm text-stone-500">Looking up {selected.gene}…</p>;
+
+  return (
+    <section aria-label={`Bloom's information on ${gene.value.id}`} className="space-y-3 px-4 pb-4 text-sm">
+      <div className="flex flex-wrap items-center gap-3">
+        <h2 className="font-semibold text-stone-800">
+          {gene.value.id}
+          {gene.value.name && gene.value.name !== gene.value.id ? ` (${gene.value.name})` : ""}
+        </h2>
+        <CandidateStatus candidate={candidate} />
+        <Link href={orthobrowserLink(gene.value.id)} className={LINK}>
+          Orthologs
+        </Link>
+      </div>
+      {version?.state === "failed" && <p className="text-red-700">{version.message}</p>}
+      {version?.state === "loading" && <p className="text-stone-500">Reading the genome version&apos;s datasets…</p>}
+      {version?.state === "done" && (
+        <Datasets
+          gene={gene.value}
+          versionId={version.value.versionId}
+          available={version.value.datasets}
+          datasetIds={datasetIds}
+          onDatasetsChange={onDatasetsChange}
+          read={(dataset) => datasetExpression(dataset, version.value.versionId, gene.value!, reads)}
+        />
+      )}
+    </section>
+  );
+}
+
+function CandidateStatus({ candidate }: { candidate: Loading<Candidate | null> | null }) {
+  if (!candidate || candidate.state === "loading") return <span className="text-stone-500">Checking candidates…</span>;
+  if (candidate.state === "failed") return <span className="text-red-700">{candidate.message}</span>;
+  if (!candidate.value) return <span className="text-stone-600">Not an HPI gene candidate.</span>;
+  const { gene, status, category } = candidate.value;
+  return (
+    <span className="text-stone-700">
+      HPI gene candidate: {status}
+      {category ? ` · ${category}` : ""}{" "}
+      <Link href={genesPageLink(gene)} className={LINK}>
+        Genes page
+      </Link>
+    </span>
+  );
+}
+
+function Datasets({
+  gene,
+  versionId,
+  available,
+  datasetIds,
+  onDatasetsChange,
+  read,
+}: {
+  gene: BrowserGene;
+  versionId: number;
+  available: BrowserDataset[];
+  datasetIds: number[];
+  onDatasetsChange: (ids: number[]) => void;
+  read: (dataset: BrowserDataset) => Promise<DatasetExpression>;
+}) {
+  const { chosen, notes } = chooseDatasets(available, datasetIds);
+  const shownIds = chosen.map((d) => d.id);
+  const others = available.filter((d) => !shownIds.includes(d.id));
+  const [picked, setPicked] = useState<number | null>(null);
+  const [refused, setRefused] = useState<string | null>(null);
+  const pick = others.find((d) => d.id === picked) ?? others[0];
+
+  if (available.length === 0) return <p className="text-stone-600">No single-cell dataset records this genome version.</p>;
+  return (
+    <div className="space-y-2">
+      {notes.map((note) => (
+        <p key={note} className="text-red-700">
+          {note}
+        </p>
+      ))}
+      {others.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            aria-label="Single-cell dataset"
+            className="rounded border border-stone-300 px-2 py-0.5"
+            value={pick?.id ?? ""}
+            onChange={(e) => setPicked(Number(e.target.value))}
+          >
+            {others.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.name}
+                {d.cells !== null ? ` (${d.cells.toLocaleString()} cells)` : ""}
+              </option>
+            ))}
+          </select>
+          <button type="button" className={BUTTON} disabled={!pick} onClick={() => (setRefused(null), onDatasetsChange([pick!.id]))}>
+            Show instead
+          </button>
+          <button
+            type="button"
+            className={BUTTON}
+            disabled={!pick}
+            onClick={() => {
+              const next = addDataset(shownIds, pick!.id);
+              setRefused(next.refused);
+              if (!next.refused) onDatasetsChange(next.ids);
+            }}
+          >
+            Add
+          </button>
+          {refused && <span className="text-red-700">{refused}</span>}
+        </div>
+      )}
+      <div className="flex flex-wrap gap-4">
+        {chosen.map((dataset) => (
+          <DatasetTable
+            key={`${dataset.id}\n${gene.id}\n${versionId}`}
+            dataset={dataset}
+            gene={gene}
+            read={read}
+            onRemove={
+              chosen.length > 1 ? () => (setRefused(null), onDatasetsChange(shownIds.filter((id) => id !== dataset.id))) : undefined
+            }
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function DatasetTable({
+  dataset,
+  gene,
+  read,
+  onRemove,
+}: {
+  dataset: BrowserDataset;
+  gene: BrowserGene;
+  read: (dataset: BrowserDataset) => Promise<DatasetExpression>;
+  onRemove?: () => void;
+}) {
+  const result = useRead(`${dataset.id}\n${gene.id}`, () => read(dataset));
+  const expression = result?.state === "done" ? result.value : null;
+  return (
+    <div className="min-w-[18rem] rounded border border-stone-200 p-2">
+      <div className="mb-1 flex items-center gap-2">
+        <h3 className="font-medium text-stone-800">{dataset.name}</h3>
+        {expression?.status === "rows" && (
+          <Link
+            href={`/app/expression/${dataset.speciesId}/${dataset.id}?gene=${encodeURIComponent(expression.geneName)}`}
+            className={LINK}
+          >
+            UMAP
+          </Link>
+        )}
+        {onRemove && (
+          <button type="button" className="ml-auto text-stone-500 hover:text-stone-800" aria-label={`Stop showing ${dataset.name}`} onClick={onRemove}>
+            ×
+          </button>
+        )}
+      </div>
+      {(!result || result.state === "loading") && <p className="text-stone-500">Reading expression…</p>}
+      {result?.state === "failed" && <p className="text-red-700">{result.message}</p>}
+      {expression && expression.status !== "rows" && (
+        <p className={expression.status === "error" ? "text-red-700" : "text-stone-600"}>{expression.message}</p>
+      )}
+      {expression?.status === "rows" && (
+        <table className="text-left">
+          <thead className="text-stone-500">
+            <tr>
+              <th className="pr-3 font-normal">Cluster</th>
+              <th className="pr-3 text-right font-normal">Cells</th>
+              <th className="pr-3 text-right font-normal">% expressing</th>
+              <th className="text-right font-normal">Mean (all cells{dataset.units ? `, ${dataset.units}` : ""})</th>
+            </tr>
+          </thead>
+          <tbody>
+            {expression.rows.map((row) => (
+              <tr key={row.ordinal ?? "none"}>
+                <td className="pr-3">{clusterLabel(row)}</td>
+                <td className="pr-3 text-right tabular-nums">{row.cells.toLocaleString()}</td>
+                <td className="pr-3 text-right tabular-nums">{percent(row.share)}</td>
+                <td className="text-right tabular-nums">{row.mean.toFixed(3)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+}

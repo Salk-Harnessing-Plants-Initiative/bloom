@@ -77,6 +77,7 @@ Check what's in the experiment first:
 
 ```bash
 bloomctl cyl accessions list --experiment-id 42          # which accessions are in it
+bloomctl cyl waves list --experiment-id 42               # which waves, and scans per wave
 bloomctl cyl accessions sample-counts --species-menu     # plant count per accession, all experiments
 bloomctl cyl datasets list --experiment-id 42            # trait datasets already built
 bloomctl cyl download ./cyl_output --experiment-id 42 --meta-only   # scans.csv only, no images
@@ -124,11 +125,12 @@ the run stopped early (for example, the disk filled up), the summary line ends w
 | -------------------------------- | ------------------------------------------------------------------------------------- |
 | `cyl experiments list`           | List experiments (species · name · id); filter with `--species NAME` or `--species-menu` |
 | `cyl accessions list`            | Accessions in an experiment (`--experiment-id`, or pick from a menu)                  |
+| `cyl waves list`                 | Waves in an experiment with scan counts (`--experiment-id` or `--experiment-name`); a wave with no number can't be downloaded    |
 | `cyl accessions sample-counts`   | Plant count per accession/species (`--species NAME`, or `--species-menu`)             |
 | `cyl datasets list` / `get`      | List trait datasets (`--experiment` menu) / show one dataset's traits                 |
 | `cyl datasets create`            | Create a trait dataset *(needs write access)*                                         |
 | `cyl qc list-sets`               | List cylinder QC sets                                                                 |
-| `cyl download <dir>`             | Download `scans.csv` + images. Select by `--experiment-id`, `--scan-id` or `--experiment-name` |
+| `cyl download <dir>`             | Download `scans.csv` + images. Select by `--experiment-id`, `--scan-id` or `--experiment-name`; one wave with `--wave-number` |
 
 ---
 

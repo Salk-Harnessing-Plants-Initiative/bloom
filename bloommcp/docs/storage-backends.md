@@ -62,11 +62,11 @@ tiers, both remote:
 - **Raw tier — read directly from Postgres.** Since Tier 2 (#551),
   `SupabaseReader.load_experiment` parses the `experiment` argument as
   `str(experiment_id)` and fetches rows through the `get_experiment_traits` RPC,
-  pivoting them wide in memory. It pins **at most one** concrete trait source:
-  exactly one whenever the experiment's trait rows carry a `source_id`, and none
-  for legacy-only data where every row's `source_id` is `NULL` — a normal state,
-  not an error, which falls back to an unpinned fetch recording no source
-  identity. There is **no `BLOOM_TRAITS_DIR` CSV read and no local-disk fallback**
+  pivoting them wide in memory in batches of scans. Each read loads **one trait
+  recipe** (bloom#936): with no pin, the recipe covering the most scans; with
+  `recipe_key`, that recipe; with `source_id`, that one source. Source-less rows
+  form the `unattributed` recipe. `plant_age_days` keeps one age, and a plant
+  scanned at more than one age is refused without it. There is **no `BLOOM_TRAITS_DIR` CSV read and no local-disk fallback**
   on this path: a non-numeric identifier raises `ExperimentNotFoundError` rather
   than falling through to a file. This is why the `sleap_roots` tools describe
   their `experiment` parameter as an _experiment identifier_ rather than a CSV

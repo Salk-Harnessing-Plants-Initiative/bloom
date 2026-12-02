@@ -130,6 +130,13 @@ class Provenance(BaseModel):
     # merged in by the caller via model_copy rather than stamped at contract time.
     source_id: Optional[int] = None
     source_name: Optional[str] = None
+    # Schema v6 additive: the recipe and plant ages behind the read (bloom#936).
+    # Set via ResultStore.create_run(..., recipe=...), like source_id.
+    recipe_key: Optional[str] = None
+    plant_age_days: Optional[int] = None
+    plant_ages: Optional[list[int]] = None
+    n_scans: Optional[int] = None
+    excluded_scans: Optional[dict[str, int]] = None
 
     @classmethod
     def stamp(
@@ -157,7 +164,7 @@ class Provenance(BaseModel):
         )
 
     def to_version_entry(self, *, version_id: str) -> VersionEntry:
-        """Project this provenance into a manifest VersionEntry (schema v4).
+        """Project this provenance into a manifest VersionEntry (schema v6).
 
         The version id is allocated at commit time by the `ResultStore`, so it is
         passed in. Per-artifact `output_sha256` / `output_keys` carry whatever is
@@ -183,4 +190,9 @@ class Provenance(BaseModel):
             input_validation=self.input_validation,
             source_id=self.source_id,
             source_name=self.source_name,
+            recipe_key=self.recipe_key,
+            plant_age_days=self.plant_age_days,
+            plant_ages=self.plant_ages,
+            n_scans=self.n_scans,
+            excluded_scans=self.excluded_scans,
         )

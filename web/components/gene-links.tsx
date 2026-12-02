@@ -47,14 +47,21 @@ export function datasetBuild(datasetId: number): Promise<ReadyBuild | NoPlaceRea
 export function GeneLinks({
   gene,
   build,
+  datasetId,
 }: {
   gene: string;
   build: ReadyBuild | NoPlaceReason | undefined;
+  /** The single-cell dataset the link is on, which the browser then shows. */
+  datasetId?: number;
 }) {
   return (
     <span className="ml-2 inline-flex gap-1.5 whitespace-nowrap align-middle font-sans text-[11px] font-normal">
       {build && typeof build !== "string" ? (
-        <Link href={geneInGenomeLink(build.assembly, gene)} className={LINK} title={`Open ${gene} in ${build.label}`}>
+        <Link
+          href={geneInGenomeLink(build.assembly, gene, datasetId)}
+          className={LINK}
+          title={`Open ${gene} in ${build.label}`}
+        >
           Genome browser
         </Link>
       ) : (
@@ -80,7 +87,10 @@ export function useDatasetGeneLinks(datasetId: number): (gene: string) => ReactN
       live = false;
     };
   }, [datasetId]);
-  return useCallback((gene: string) => <GeneLinks gene={gene} build={build} />, [build]);
+  return useCallback(
+    (gene: string) => <GeneLinks gene={gene} build={build} datasetId={datasetId} />,
+    [build, datasetId],
+  );
 }
 
 /** Links to each Bloom genome version holding a gene, then its orthologs. */

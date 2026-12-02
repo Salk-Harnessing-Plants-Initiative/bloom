@@ -37,11 +37,10 @@ from pathlib import Path
 from shutil import rmtree
 from typing import Optional
 
+import matplotlib
 import numpy as np
 import pandas as pd
 from pydantic import BaseModel, Field
-
-import matplotlib
 
 # Headless: pin Agg before importing the analyze viz funcs below. NOTE: the analyze
 # delegates render on matplotlib's *global* pyplot state (`plt.subplots`), so concurrent
@@ -59,11 +58,12 @@ from sleap_roots_analyze import (
     create_trait_eda_plots,
     inspect_nan_samples,
 )
+from sleap_roots_analyze.data_utils import convert_to_json_serializable
 
 from bloom_mcp.contract import BloomMCPError, OutputLink, Provenance, as_mcp_tool
 from bloom_mcp.data_access import ExperimentReadError
+from bloom_mcp.data_access.recipe_notes import load_note
 from bloom_mcp.result_store import CommitFailedError, ManifestReadError
-from sleap_roots_analyze.data_utils import convert_to_json_serializable
 from bloom_mcp.tools import _ports
 from bloom_mcp.tools._plots import call_with_figure_cleanup, close_figures
 
@@ -78,6 +78,7 @@ from bloom_mcp.tools._qc_shared import (
     _validate_experiment_name,
     _validate_trait_subset,
 )
+from bloom_mcp.tools._raw_read_fields import plant_age_days_field, recipe_key_field
 
 logger = logging.getLogger(__name__)
 
@@ -127,16 +128,18 @@ class QCInspectParams(BaseModel):
     )
     source_id: Optional[int] = Field(
         default=None,
-        description="Pin inspection to a specific raw DB source (see "
-        "core_list_experiment_sources). Omit to use the latest source, same "
-        "as today. Mutually exclusive with run_id.",
+        description="Pin inspection to one raw DB source (see "
+        "core_list_experiment_sources). Omit to load by recipe (recipe_key). "
+        "Mutually exclusive with run_id and recipe_key.",
     )
     run_id: Optional[str] = Field(
         default=None,
-        description="Pin inspection to a specific raw DB source by its "
-        "pipeline run id (see core_list_experiment_sources). Omit to use the "
-        "latest source, same as today. Mutually exclusive with source_id.",
+        description="Pin inspection to one raw DB source by its pipeline run "
+        "id (see core_list_experiment_sources). Omit to load by recipe "
+        "(recipe_key). Mutually exclusive with source_id and recipe_key.",
     )
+    recipe_key: Optional[str] = recipe_key_field(with_source_pins=True)
+    plant_age_days: Optional[int] = plant_age_days_field()
 
 
 class QCInspectRecommendation(BaseModel):
@@ -194,11 +197,9 @@ class QCInspectResult(BaseModel):
     source_note: Optional[str] = Field(
         default=None,
         description=(
-            "Advisory populated only when the experiment has more than one known "
-            "raw source and neither source_id nor run_id was given: names the "
-            "source actually used and points to core_list_experiment_sources to "
-            "choose a different one. None when a pin was given, or when the "
-            "experiment has zero or one source."
+            "What the raw read used: the recipe (or pinned source), its scan "
+            "count, the scans left out and why, other recipes, and the plant "
+            "ages. None when there is nothing to report."
         ),
     )
 
@@ -484,26 +485,10 @@ def qc_inspect(params: QCInspectParams, *, provenance: Provenance) -> QCInspectR
         version="raw",
         source_id=params.source_id,
         run_id=params.run_id,
+        recipe_key=params.recipe_key,
+        plant_age_days=params.plant_age_days,
     )
-    # #626: mirrors qc_clean's source_note — when neither source_id nor run_id was
-    # given and the experiment has more than one known source, say so explicitly
-    # rather than silently resolving "latest". Reads frame.available_source_count
-    # (stamped from the SAME resolution load_experiment already performed) rather
-    # than a fresh reader.list_sources call.
-    source_note: Optional[str] = None
-    if (
-        params.source_id is None
-        and params.run_id is None
-        and frame.available_source_count is not None
-        and frame.available_source_count > 1
-        and frame.resolved_source is not None
-    ):
-        source_note = (
-            f"{frame.available_source_count} sources available for "
-            f"{params.experiment!r}; used latest "
-            f"(source_id={frame.resolved_source.source_id}). Call "
-            "core_list_experiment_sources to choose a different one."
-        )
+    source_note: Optional[str] = load_note(frame.recipe)
 
     if params.trait_columns is not None:
         # An empty list is a caller mistake, not "inspect everything" — reject it
@@ -593,6 +578,7 @@ def qc_inspect(params: QCInspectParams, *, provenance: Provenance) -> QCInspectR
         user_label=params.user_label,
         source_csv=_ports.raw_source_for(params.experiment),
         source=frame.resolved_source,
+        recipe=frame.recipe,
     )
     # Render + persist under the run's staging dir; on any partial failure remove the
     # staging dir so a long-lived server does not leak a half-written temp run.

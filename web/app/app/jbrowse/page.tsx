@@ -8,19 +8,20 @@ import {
   parseGenomeVersion,
 } from "@/lib/jbrowse/bloom-genomes";
 import { geneLinkRedirect, loadBrowserConfig, placePicks, whyNotOffered } from "@/lib/jbrowse/bloom-genomes-server";
+import { DATASETS_PARAM, datasetsAddress, parseDatasetsParam } from "@/lib/jbrowse/browser-datasets";
 import type { PicksPlan } from "@/lib/jbrowse/several-genes";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 
 export default async function GenomeBrowser({
   searchParams,
 }: {
-  searchParams: Promise<Record<"genome" | "loc" | "missing" | "genes", string | string[] | undefined>>;
+  searchParams: Promise<Record<"genome" | "loc" | "missing" | "genes" | "datasets", string | string[] | undefined>>;
 }) {
   const supabase = await createServerSupabaseClient();
   const loaded = await loadBrowserConfig(supabase);
 
   const params = await searchParams;
-  const first = (key: "genome" | "loc" | "missing" | "genes") =>
+  const first = (key: "genome" | "loc" | "missing" | "genes" | typeof DATASETS_PARAM) =>
     ((Array.isArray(params[key]) ? params[key][0] : params[key]) ?? "").trim();
   const link = first("genome");
   const missing = first("missing");
@@ -34,7 +35,8 @@ export default async function GenomeBrowser({
     console.error("[genome browser]", err);
     linkNotice = `${first("loc")} could not be looked up in ${link}.`;
   }
-  if (geneRedirect) redirect(geneRedirect);
+  // The datasets a single-cell page's link names stay with the gene's region.
+  if (geneRedirect) redirect(datasetsAddress(geneRedirect, parseDatasetsParam(first(DATASETS_PARAM))));
 
   let picks: PicksPlan | null = null;
   try {

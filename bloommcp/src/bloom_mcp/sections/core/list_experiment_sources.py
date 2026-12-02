@@ -12,10 +12,10 @@ from bloom_mcp.tools import _ports
 def list_experiment_sources(experiment: str) -> str:
     """List the distinct raw DB sources/pipeline-runs backing ``experiment``.
 
-    Use this after ``list_available_experiments`` when you want to pin
-    ``qc_clean``/``qc_inspect``/``load_experiment_data`` to a specific raw
-    source instead of the latest one. Not applicable on a non-Supabase
-    backend (e.g. a fully-local deployment).
+    Use this when you want to pin ``qc_clean``/``qc_inspect``/
+    ``load_experiment_data`` to one raw source. Without a pin they load every
+    scan of one recipe (see ``core_list_experiment_recipes``). Not applicable
+    on a non-Supabase backend (e.g. a fully-local deployment).
 
     Args:
         experiment: experiment identifier from list_available_experiments
@@ -49,9 +49,9 @@ def list_experiment_sources(experiment: str) -> str:
         )
     if len(sources) == 1:
         return (
-            f"{experiment!r} has only one source on record — no meaningful "
-            "choice to make. qc_clean/qc_inspect/load_experiment_data will "
-            "use it by default."
+            f"{experiment!r} has only one source on record. Without a pin, "
+            "qc_clean/qc_inspect/load_experiment_data load by recipe (see "
+            "core_list_experiment_recipes)."
         )
 
     lines = [f"{len(sources)} sources available for {experiment!r}:\n"]

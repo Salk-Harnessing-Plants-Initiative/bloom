@@ -1,9 +1,10 @@
-"""A dataset's default differential expression: each cluster against the rest, as scanpy's
-`rank_genes_groups` stores it in the file's uns, loaded with the dataset.
+"""Differential expression stored in a file's uns as scanpy's `rank_genes_groups` lays it out:
+the dataset's default (each cluster against the rest, loaded with the dataset), and the other
+shapes `bloomctl scrna de load` adds (`_de_shapes`).
 
-It becomes one DE run (`scrna_de_runs`), one comparison per cluster (`scrna_de`: the cluster
-against `rest`), every tested gene (`scrna_de_genes`), and each cluster's size, centre and top
-markers (`scrna_cluster_stats`), in the shapes the expression page reads. A load that stops
+It becomes one DE run (`scrna_de_runs`), one comparison per cluster (`scrna_de`), every tested
+gene (`scrna_de_genes`) and, for one-vs-rest only, each cluster's size, centre and top markers
+(`scrna_cluster_stats`), in the shapes the expression page reads. A load that stops
 continues the same run, found by its params_hash, and writes only what is missing.
 """
 
@@ -32,16 +33,30 @@ SIGNIFICANT_FDR = 0.05
 NEEDED = ("params", "names", "logfoldchanges", "pvals", "pvals_adj")
 # The var column holding each gene's symbol, shown next to its id in the markers.
 SYMBOL_COLUMN = "gene_symbols"
+# rank_genes_groups' own methods; their run names say scanpy, any other method's stays as given.
+SCANPY_METHODS = ("wilcoxon", "t-test", "t-test_overestim_var", "logreg")
 
 
 @dataclass(frozen=True)
 class Comparison:
-    """One cluster against the rest: its size, the rest's, and every tested gene's values."""
+    """One comparison stored under a cluster: group1 (the cluster itself unless named) against
+    group2, their sizes, and every tested gene's values."""
 
     cluster: str
     n_group1: int
     n_group2: int
     genes: list[dict]
+    group1_name: str | None = None
+    group2: str = REST
+    kind: str = "cluster"
+
+    @property
+    def group1(self) -> str:
+        return self.group1_name or self.cluster
+
+    @property
+    def contrast(self) -> str:
+        return f"{self.group1}_vs_{self.group2}"
 
 
 @dataclass(frozen=True)
@@ -54,6 +69,9 @@ class Result:
     params_hash: str
     comparisons: list[Comparison]
     symbols: dict[str, str] = field(default_factory=dict, compare=False)
+    # Only one-vs-rest fills the cluster panel's statistics and markers.
+    one_vs_rest: bool = True
+    shape: str = "each against the rest"
 
     @property
     def n_genes(self) -> int:
@@ -63,6 +81,12 @@ class Result:
 def read(path: Path, key: str, annotation: str, cells: dict) -> Result:
     """The one-vs-rest result in uns[key], refused unless it compares the annotation's clusters
     with the rest."""
+    stored, symbols = stored_block(path, key)
+    return _result(stored, key, annotation, cells, symbols)
+
+
+def stored_block(path: Path, key: str) -> tuple[Any, dict[str, str]]:
+    """uns[key] as anndata reads it, and the file's gene symbols."""
     from ._cells import _read_elem, _read_failures
 
     try:
@@ -81,41 +105,64 @@ def read(path: Path, key: str, annotation: str, cells: dict) -> Result:
         {strip_release(str(g)): str(s) for g, s in zip(var.index, var[SYMBOL_COLUMN]) if str(s)}
         if SYMBOL_COLUMN in getattr(var, "columns", ()) else {}
     )
-    return _result(stored, key, annotation, cells, symbols)
+    return stored, symbols
 
 
-def _result(stored: Any, key: str, annotation: str, cells: dict,
-            symbols: dict[str, str] | None = None) -> Result:
+def block_params(stored: Any, key: str) -> dict:
+    """The block's params as JSON, refusing a block that lacks a part the load reads."""
     missing = [part for part in NEEDED if not isinstance(stored, dict) or part not in stored]
     if missing:
         raise LoadError(f"uns[{key!r}] isn't a rank_genes_groups result: it has no "
                         f"{', '.join(missing)}")
-    params = {k: _plain(v) for k, v in dict(stored["params"]).items()}
-    if params.get("reference") != REST:
-        raise LoadError(f"uns[{key!r}] compares clusters with {params.get('reference')!r}, not "
-                        "each with the rest; only a one-vs-rest result is loaded")
+    return {k: _plain(v) for k, v in dict(stored["params"]).items()}
+
+
+def block_groups(stored: Any, key: str, params: dict, annotation: str,
+                 sizes: Counter) -> list[str]:
+    """The clusters the block has results for, refused unless grouped by the annotation."""
     if params.get("groupby") != annotation:
         raise LoadError(f"uns[{key!r}] groups cells by {params.get('groupby')!r}, but the "
                         f"dataset's clusters are {annotation!r}")
-    sizes = Counter(cells["labels"])
     groups = list(stored["names"].dtype.names)
     unknown = [g for g in groups if g not in sizes]
     if unknown:
         raise LoadError(f"uns[{key!r}] has results for {', '.join(map(repr, unknown))}, which "
                         f"aren't clusters in obs[{annotation!r}]")
+    return groups
+
+
+def fingerprint(method: str, params: dict, **extra: Any) -> str:
+    text = json.dumps({"method": method, "params": params, **extra}, sort_keys=True)
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def _result(stored: Any, key: str, annotation: str, cells: dict,
+            symbols: dict[str, str] | None = None) -> Result:
+    params = block_params(stored, key)
+    if params.get("reference") != REST:
+        raise LoadError(f"uns[{key!r}] compares clusters with {params.get('reference')!r}, not "
+                        "each with the rest; only a one-vs-rest result is loaded")
+    sizes = Counter(cells["labels"])
+    groups = block_groups(stored, key, params, annotation, sizes)
     total = sum(sizes.values())
     comparisons = [
-        Comparison(g, sizes[g], total - sizes[g], _genes(stored, g)) for g in sorted(groups)
+        Comparison(g, sizes[g], total - sizes[g], genes_of(stored, g)) for g in sorted(groups)
     ]
-    method = f"scanpy-{params.get('method', 'unknown')}-one-vs-rest"
-    fingerprint = json.dumps({"method": method, "params": params}, sort_keys=True)
-    return Result(method, params, hashlib.sha256(fingerprint.encode()).hexdigest(), comparisons,
-                  symbols or {})
+    method = f"{method_name(params.get('method'))}-one-vs-rest"
+    return Result(method, params, fingerprint(method, params), comparisons, symbols or {})
 
 
-def _genes(stored: dict, group: str) -> list[dict]:
+def method_name(method: Any) -> str:
+    """scanpy's own methods as scanpy-<method>; any other method's name as the file gives it."""
+    name = str(method).strip() if method is not None else ""
+    if not name:
+        return "unknown"
+    return f"scanpy-{name}" if name in SCANPY_METHODS else name
+
+
+def genes_of(stored: dict, group: str, reference: str | None = None) -> list[dict]:
     """Every gene tested for `group`, as scrna_de_genes stores it; a gene without a p-value
-    wasn't tested and is left out."""
+    wasn't tested and is left out. Against a cluster, pct_2 is that cluster's share in pts."""
     names = stored["names"][group]
     pts, rest = stored.get("pts"), stored.get("pts_rest")
     rows = []
@@ -131,7 +178,7 @@ def _genes(stored: dict, group: str) -> list[dict]:
             "pvalue": pvalue,
             "fdr": max(pvalue, fdr if fdr is not None else 1.0),
             "pct_1": _share(pts, raw, group),
-            "pct_2": _share(rest, raw, group),
+            "pct_2": _share(pts, raw, reference) if reference else _share(rest, raw, group),
         })
     return rows
 
@@ -182,13 +229,8 @@ def markers(comparison: Comparison, symbols: dict[str, str]) -> dict:
 
 def write(writer: Writer, dataset_id: int, result: Result, cells: dict, report=None) -> None:
     """Write what the dataset is missing of `result`, continuing its run if one was started."""
+    gene_ids = checked_genes(writer, dataset_id, result)
     run_id = _run(writer, dataset_id, result)
-    gene_ids = {r["gene_name"]: r["id"] for r in read_all(
-        writer, "scrna_genes", "id, gene_name", filters=[("eq", "dataset_id", dataset_id)])}
-    unknown = sorted({g["gene"] for c in result.comparisons for g in c.genes} - set(gene_ids))
-    if unknown:
-        raise LoadError(f"the differential expression names {len(unknown)} gene(s) the dataset "
-                        f"doesn't have, e.g. {visible(unknown[0])!r}")
     written = {r["cluster_id"]: r["id"] for r in read_all(
         writer, "scrna_de", "id, cluster_id", filters=[("eq", "run_id", run_id)])}
     done = 0
@@ -198,7 +240,19 @@ def write(writer: Writer, dataset_id: int, result: Result, cells: dict, report=N
         done += _write_genes(writer, dataset_id, de_id, comparison, gene_ids)
         if report:
             report(done, result.n_genes)
-    _write_stats(writer, dataset_id, result, cells)
+    if result.one_vs_rest:
+        _write_stats(writer, dataset_id, result, cells)
+
+
+def checked_genes(writer: Writer, dataset_id: int, result: Result) -> dict[str, int]:
+    """The dataset's gene ids by name, refusing a result that names a gene it doesn't have."""
+    gene_ids = {r["gene_name"]: r["id"] for r in read_all(
+        writer, "scrna_genes", "id, gene_name", filters=[("eq", "dataset_id", dataset_id)])}
+    unknown = sorted({g["gene"] for c in result.comparisons for g in c.genes} - set(gene_ids))
+    if unknown:
+        raise LoadError(f"the differential expression names {len(unknown)} gene(s) the dataset "
+                        f"doesn't have, e.g. {visible(unknown[0])!r}")
+    return gene_ids
 
 
 def _run(writer: Writer, dataset_id: int, result: Result) -> int:
@@ -216,11 +270,12 @@ def _run(writer: Writer, dataset_id: int, result: Result) -> int:
 def _comparison(writer: Writer, dataset_id: int, run_id: int, result: Result,
                 comparison: Comparison) -> int:
     tested = bool(comparison.genes)
-    (row,) = insert(writer, f"record cluster {comparison.cluster} against the rest", "scrna_de", [{
+    (row,) = insert(writer, f"record cluster {comparison.cluster}'s {comparison.contrast}",
+                    "scrna_de", [{
         "dataset_id": dataset_id, "run_id": run_id, "cluster_id": comparison.cluster,
-        "contrast": f"{comparison.cluster}_vs_{REST}", "group1": comparison.cluster,
-        "group2": REST, "n_group1": comparison.n_group1, "n_group2": comparison.n_group2,
-        "group_kind": "cluster", "method": result.method, "params_hash": result.params_hash,
+        "contrast": comparison.contrast, "group1": comparison.group1,
+        "group2": comparison.group2, "n_group1": comparison.n_group1,
+        "n_group2": comparison.n_group2, "group_kind": comparison.kind, "method": result.method, "params_hash": result.params_hash,
         "tested": tested, "n_genes_tested": len(comparison.genes)}], returning=True)
     return row["id"]
 
@@ -268,5 +323,6 @@ def _positions(cells: dict, cluster: str) -> tuple[list[float], list[float]]:
 def describe(result: Result) -> str:
     """One line for the summary shown before the question."""
     n = len(result.comparisons)
-    return (f"{n} cluster{'' if n == 1 else 's'} each against the rest ({result.method}), "
-            f"{result.n_genes:,} gene results")
+    untested = sum(1 for c in result.comparisons if not c.genes)
+    return (f"{n} cluster{'' if n == 1 else 's'} {result.shape} ({visible(result.method)}), "
+            f"{result.n_genes:,} gene results" + (f", {untested} not tested" if untested else ""))

@@ -21,10 +21,20 @@ const REGIONS = {
     { refName: "Chr2", start: 0, end: 19_698_289 },
   ],
 };
+// JBrowse's mobx, as jbrequire gives it: each reaction's watched value, effect and stopper.
+const reactions: { watch: () => unknown; effect: () => void; stop: ReturnType<typeof vi.fn> }[] = [];
+const reaction = (watch: () => unknown, effect: () => void) => {
+  const stop = vi.fn();
+  reactions.push({ watch, effect, stop });
+  return stop;
+};
 const createViewState = vi.fn((opts: { config: unknown }) => ({
   config: opts.config,
   session: { views: [], id: Math.random(), addView, assemblyManager: { waitForAssembly } },
-  pluginManager: { evaluateAsyncExtensionPoint: evaluate },
+  pluginManager: {
+    evaluateAsyncExtensionPoint: evaluate,
+    jbrequire: (lib: string) => (lib === "mobx" ? { reaction } : undefined),
+  },
 }));
 vi.mock("@jbrowse/react-app2", () => ({
   createViewState: (opts: { config: unknown }) => createViewState(opts),
@@ -59,6 +69,7 @@ const made = () => createViewState.mock.results.map((r) => r.value);
 
 beforeEach(() => {
   vi.clearAllMocks();
+  reactions.length = 0;
   query = "";
   evaluate.mockResolvedValue(undefined);
   waitForAssembly.mockResolvedValue(REGIONS);
@@ -82,6 +93,20 @@ describe("JBrowse", () => {
     expect(onSession).toHaveBeenCalledWith(made()[0].session);
     (createViewState.mock.calls[0][0] as unknown as { onChange: () => void }).onChange();
     expect(onChange).toHaveBeenCalled();
+  });
+
+  it("reports the member's selection, which the session's snapshot leaves out, until unmounted", async () => {
+    const onSelect = vi.fn();
+    const { unmount } = render(<JBrowse loaded={loadedWith()} picks={null} onSelect={onSelect} />);
+    expect(await screen.findByText("JBrowse app")).toBeTruthy();
+    expect(reactions).toHaveLength(1);
+    const session = made()[0].session as { selection?: unknown };
+    session.selection = "a feature";
+    expect(reactions[0].watch()).toBe("a feature");
+    reactions[0].effect();
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    unmount();
+    expect(reactions[0].stop).toHaveBeenCalled();
   });
 
   it("opens the link's genome at its location with its genes", async () => {
