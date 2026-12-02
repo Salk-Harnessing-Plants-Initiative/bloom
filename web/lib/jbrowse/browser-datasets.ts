@@ -33,7 +33,7 @@ export function parseDatasetsParam(value: string | null): number[] {
 }
 
 /** The named datasets found on the version (up to the limit), else the newest; a note for each
- * named one not found. `available` is newest first. */
+ * named one not found, and for those past the limit. `available` is newest first. */
 export function chooseDatasets(
   available: BrowserDataset[],
   wanted: number[],
@@ -42,7 +42,12 @@ export function chooseDatasets(
   const notes = wanted
     .filter((id) => !byId.has(id))
     .map((id) => `Dataset ${id} is not on this genome version, or you cannot see it, so it is not shown.`);
-  const named = wanted.flatMap((id) => byId.get(id) ?? []).slice(0, MAX_SHOWN_DATASETS);
+  const found = wanted.flatMap((id) => byId.get(id) ?? []);
+  const named = found.slice(0, MAX_SHOWN_DATASETS);
+  const over = found.slice(MAX_SHOWN_DATASETS).map((d) => d.name);
+  if (over.length) {
+    notes.push(`At most ${MAX_SHOWN_DATASETS} datasets are shown at once, so ${over.join(", ")} ${over.length > 1 ? "are" : "is"} not.`);
+  }
   return { chosen: named.length ? named : available.slice(0, 1), notes };
 }
 

@@ -17,7 +17,7 @@ export function fakeSupabase(answer: (target: string, calls: unknown[][]) => Fak
     const chain: Record<string, unknown> = {
       then: (ok: (v: FakeAnswer) => unknown, fail?: (e: unknown) => unknown) => settle().then(ok, fail),
     };
-    for (const step of ["select", "eq", "is", "in", "order", "limit"]) {
+    for (const step of ["select", "eq", "ilike", "is", "in", "order", "limit"]) {
       chain[step] = (...args: unknown[]) => {
         q.calls.push([step, ...args]);
         return chain;

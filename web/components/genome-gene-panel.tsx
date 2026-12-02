@@ -8,8 +8,8 @@ import { addDataset, chooseDatasets, readVersionDatasets, type BrowserDataset } 
 import { genesPageLink, readCandidate, type Candidate } from "@/lib/jbrowse/gene-candidate";
 import {
   datasetExpression,
+  datasetPageReads,
   readBrowserGene,
-  supabaseExpressionReads,
   type BrowserGene,
   type DatasetExpression,
 } from "@/lib/jbrowse/gene-expression";
@@ -62,7 +62,7 @@ export function GenomeGenePanel({
   onDatasetsChange: (ids: number[]) => void;
 }) {
   const supabase = useMemo(() => createClientSupabaseClient(), []);
-  const reads = useMemo(() => supabaseExpressionReads(supabase), [supabase]);
+  const reads = useMemo(() => datasetPageReads(), []);
   const buildId = selected ? bloomBuilds[selected.assembly] : undefined;
   const geneKey = selected && buildId !== undefined ? `${buildId}\n${selected.gene}` : null;
 

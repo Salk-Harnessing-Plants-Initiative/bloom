@@ -16,7 +16,7 @@ vi.mock("@/lib/supabase/client", () => ({ createClientSupabaseClient: () => ({})
 vi.mock("@/lib/jbrowse/gene-expression", () => ({
   readBrowserGene,
   datasetExpression,
-  supabaseExpressionReads: () => ({}),
+  datasetPageReads: () => ({}),
 }));
 vi.mock("@/lib/jbrowse/gene-candidate", async (actual) => ({
   ...(await actual<typeof import("@/lib/jbrowse/gene-candidate")>()),

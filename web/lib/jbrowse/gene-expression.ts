@@ -1,25 +1,27 @@
 /** A browser gene's single-cell expression per cluster in one dataset, read in the browser with the
- * member's login: the same count reader and per-cluster numbers as the dataset pages. */
+ * member's login: the same reads and per-cluster numbers as the dataset pages. */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { clusterExpression, type ClusterRow } from "@/components/expression-lib/cluster-expression";
-import { NoStoredExpressionError, readGeneCounts } from "@/components/expression-lib/gene-counts";
+import { NoStoredExpressionError } from "@/components/expression-lib/gene-counts";
 import { resolveLinkedGenes } from "@/components/expression-lib/linked-genes";
+import { fetchCells, fetchClusters, fetchGeneCounts, searchGenes } from "@/components/expression-lib/scrna-client";
 import type { Database } from "@/lib/database.types";
 
 import type { BrowserDataset } from "./browser-datasets";
 
 type Client = SupabaseClient<Database>;
 
-/** A gene of the open build: its ID, its name, and whether no other gene of the build has that name. */
+/** A gene of the open build: its ID, its name, and whether no other gene of the build has that
+ * name, as its name or its ID, ignoring case (as datasets are matched). */
 export interface BrowserGene {
   id: string;
   name: string | null;
   nameIsUnique: boolean;
 }
 
-type Cluster = { ordinal: number; cluster_id: string; name: string | null };
+type Cluster = Parameters<typeof clusterExpression>[2][number];
 
 export type DatasetExpression =
   | { status: "rows"; geneName: string; rows: ClusterRow[] }
@@ -63,34 +65,26 @@ export async function datasetExpression(
   }
 }
 
-/** The reads against Supabase; each dataset's cells and clusters are read once per page. */
-export function supabaseExpressionReads(supabase: Client): ExpressionReads {
+/** The dataset pages' own reads, so the panel and the UMAP page read a dataset the same way; each
+ * dataset's cells and clusters are read once per page. */
+export function datasetPageReads(): ExpressionReads {
   const cellReads = new Map<number, Promise<{ ordinals: number[]; clusters: Cluster[] }>>();
   return {
-    // The dataset pages' rule for a linked gene, so the panel and the UMAP page agree.
     async datasetGene(datasetId, name) {
-      const found = await resolveLinkedGenes([name], async (q, lim) => {
-        const { data, error } = await supabase.rpc("scrna_gene_search", { ds_id: datasetId, q, lim });
-        if (error) throw error;
-        return (data ?? []).map((row) => row.gene_name);
-      });
+      const found = await resolveLinkedGenes([name], (q, limit) => searchGenes(datasetId, q, limit));
       if (found.failed.length) throw new Error("The dataset's genes could not be read; try again.");
       return found.genes[0] ?? null;
     },
-    counts: (datasetId, geneName, cellCount) => readGeneCounts(supabase, datasetId, geneName, cellCount),
+    counts: fetchGeneCounts,
     cells(datasetId) {
       let read = cellReads.get(datasetId);
       if (!read) {
-        read = Promise.all([
-          supabase.rpc("scrna_cell_arrays", { ds_id: datasetId }),
-          supabase.from("scrna_clusters").select("ordinal, cluster_id, name").eq("dataset_id", datasetId),
-        ]).then(([cells, clusters]) => {
-          if (cells.error || clusters.error) throw new Error("The dataset's cells could not be read; try again.");
-          return {
-            ordinals: ((cells.data ?? []) as { cluster_ordinal: number }[]).map((c) => c.cluster_ordinal),
-            clusters: (clusters.data ?? []) as Cluster[],
-          };
-        });
+        read = Promise.all([fetchCells(datasetId), fetchClusters(datasetId)]).then(
+          ([cells, clusters]) => ({ ordinals: cells.map((c) => c.cluster_ordinal), clusters }),
+          (err) => {
+            throw new Error("The dataset's cells could not be read; try again.", { cause: err });
+          },
+        );
         read.catch(() => cellReads.delete(datasetId));
         cellReads.set(datasetId, read);
       }
@@ -99,8 +93,12 @@ export function supabaseExpressionReads(supabase: Client): ExpressionReads {
   };
 }
 
-/** The selected gene in a build: its name, and whether that name is the build's only such name.
- * Null when the build has no gene with this ID (a feature of another track, say). */
+/** `text` as an ILIKE pattern matching only itself, ignoring case. */
+const wholeText = (text: string) => text.replace(/[\\%_]/g, (c) => `\\${c}`);
+
+/** The selected gene in a build: its name, and whether that name belongs to it alone — no other
+ * gene of the build has it as a name or an ID, ignoring case. Null when the build has no gene with
+ * this ID (a feature of another track, say). */
 export async function readBrowserGene(supabase: Client, buildId: number, geneId: string): Promise<BrowserGene | null> {
   const { data, error } = await supabase
     .from("genome_browser_genes")
@@ -112,11 +110,14 @@ export async function readBrowserGene(supabase: Client, buildId: number, geneId:
   const row = data?.[0];
   if (!row) return null;
   if (!row.gene_name) return { id: row.gene_id, name: null, nameIsUnique: false };
-  const { count, error: countError } = await supabase
-    .from("genome_browser_genes")
-    .select("gene_id", { count: "exact", head: true })
-    .eq("browser_build_id", buildId)
-    .eq("gene_name", row.gene_name);
+  const genesWith = (column: "gene_name" | "gene_id") =>
+    supabase
+      .from("genome_browser_genes")
+      .select("gene_id", { count: "exact", head: true })
+      .eq("browser_build_id", buildId)
+      .ilike(column, wholeText(row.gene_name!));
+  const [named, ided] = await Promise.all([genesWith("gene_name"), genesWith("gene_id")]);
+  const countError = named.error ?? ided.error;
   if (countError) throw new Error("The gene could not be looked up.", { cause: countError });
-  return { id: row.gene_id, name: row.gene_name, nameIsUnique: count === 1 };
+  return { id: row.gene_id, name: row.gene_name, nameIsUnique: named.count === 1 && ided.count === 0 };
 }

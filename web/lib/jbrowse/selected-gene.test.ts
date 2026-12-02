@@ -32,6 +32,15 @@ describe("selectedGene", () => {
     expect(selectedGene(session(feature({ gene_id: "G" }), views), BUILDS)).toBeNull();
   });
 
+  it("gives nothing for a click in a view that is not linear, rather than the linear view's genome", () => {
+    const views = [
+      { id: "a", assemblyNames: ["tair10.v1"] },
+      { id: "s", type: "LinearSyntenyView", assemblyNames: ["tair10.v1", "athaliana.col-0.hpiv02.v1"] },
+    ];
+    expect(selectedGene(session(feature({ gene_id: "G" }), views, "s"), BUILDS)).toBeNull();
+    expect(selectedGene(session(feature({ gene_id: "G" }), views, "a"), BUILDS)?.assembly).toBe("tair10.v1");
+  });
+
   it("treats two views of one genome as one genome", () => {
     const views = [
       { id: "a", assemblyNames: ["tair10.v1"] },

@@ -91,9 +91,16 @@ describe("chooseDatasets", () => {
     expect(chooseDatasets(AVAILABLE, [12, 40]).chosen.map((d) => d.id)).toEqual([12]);
   });
 
-  it(`shows at most ${MAX_SHOWN_DATASETS}`, () => {
+  it(`shows at most ${MAX_SHOWN_DATASETS}, naming the ones left out`, () => {
     expect(MAX_SHOWN_DATASETS).toBe(4);
-    expect(chooseDatasets(AVAILABLE, [10, 11, 12, 15, 16]).chosen.map((d) => d.id)).toEqual([10, 11, 12, 15]);
+    expect(chooseDatasets(AVAILABLE, [10, 11, 12, 15, 16])).toEqual({
+      chosen: [ds(10), ds(11), ds(12), ds(15)],
+      notes: ["At most 4 datasets are shown at once, so Dataset 16 is not."],
+    });
+    expect(chooseDatasets([...AVAILABLE, ds(9)], [10, 11, 12, 15, 16, 9]).notes).toEqual([
+      "At most 4 datasets are shown at once, so Dataset 16, Dataset 9 are not.",
+    ]);
+    expect(chooseDatasets(AVAILABLE, [10, 11, 12, 15]).notes).toEqual([]);
   });
 
   it("shows nothing when the version has no datasets", () => {

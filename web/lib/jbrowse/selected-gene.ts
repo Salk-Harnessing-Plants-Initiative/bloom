@@ -17,7 +17,9 @@ const isFeature = (v: unknown): v is { get: (key: string) => unknown } =>
   typeof v === "object" && v !== null && typeof (v as { get?: unknown }).get === "function";
 
 /** The clicked feature's `gene_id` (Bloom's gene files carry it on genes, transcripts and their
- * parts) in a Bloom genome: the focused view's genome, or the only one open. Null otherwise. */
+ * parts) in a Bloom genome: the focused view's genome, or the only one open when no view has focus.
+ * Null otherwise, and when the focused view is not a linear one (a synteny view, say), whose
+ * genome the click cannot be told from. */
 export function selectedGene(session: SelectionSession | null, bloomBuilds: Record<string, number>): SelectedGene | null {
   const feature = session?.selection;
   if (!session || !isFeature(feature)) return null;
@@ -27,6 +29,7 @@ export function selectedGene(session: SelectionSession | null, bloomBuilds: Reco
 
   const linear = session.views.filter((v) => v.type === LINEAR);
   const focused = linear.find((v) => v.id !== undefined && v.id === session.focusedViewId);
+  if (session.focusedViewId && !focused) return null;
   const genomes = [...new Set((focused ? [focused] : linear).flatMap((v) => v.assemblyNames ?? []))];
   if (genomes.length !== 1 || bloomBuilds[genomes[0]] === undefined) return null;
   return { assembly: genomes[0], gene: gene.trim() };
