@@ -20,7 +20,12 @@ vi.mock("@/lib/jbrowse/browser-session", async (importOriginal) => ({
   openPicks: (...args: unknown[]) => openPicks(...args),
 }));
 
-type BrowserProps = { onSession: (s: BrowserSession) => void; onChange: () => void; onDefaultOpened: (a: string) => void };
+type BrowserProps = {
+  onSession: (s: BrowserSession) => void;
+  onChange: () => void;
+  onDefaultOpened: (a: string) => void;
+  onSelect: () => void;
+};
 let browser: BrowserProps;
 vi.mock("@/components/jbrowse-client", () => ({
   default: (props: BrowserProps) => {
@@ -37,6 +42,18 @@ type SearchProps = {
 let search: SearchProps | undefined;
 type PickerProps = { value: string; disabled?: boolean; onChoose: (name: string) => void; choices: unknown };
 let picker: PickerProps | undefined;
+type PanelProps = {
+  selected: { assembly: string; gene: string } | null;
+  datasetIds: number[];
+  onDatasetsChange: (ids: number[]) => void;
+};
+let panel: PanelProps | undefined;
+vi.mock("@/components/genome-gene-panel", () => ({
+  GenomeGenePanel: (props: PanelProps) => {
+    panel = props;
+    return null;
+  },
+}));
 vi.mock("@/components/genome-picker", () => ({
   GenomePicker: (props: PickerProps) => {
     picker = props;
@@ -200,6 +217,83 @@ describe("GenomeBrowserView", () => {
       expect(screen.getByText("a.v1 could not be opened: its chromosomes could not be read.")).toBeTruthy();
       expect(s.removeView).not.toHaveBeenCalled();
       expect(s.addView).not.toHaveBeenCalled();
+    });
+
+    it("drops the gene clicked in the replaced genome and the datasets named before, in the panel and the address", async () => {
+      const replace = vi.spyOn(window.history, "replaceState").mockImplementation(() => {});
+      const s = {
+        views: [{ id: "v", type: "LinearGenomeView", assemblyNames: ["a.v1"] }],
+        selection: { get: (key: string) => (key === "gene_id" ? "G1" : undefined) },
+        clearSelection: vi.fn(),
+        addView: vi.fn(),
+        removeView: vi.fn(),
+        assemblyManager: { waitForAssembly: vi.fn(async () => REGIONS) },
+      };
+      act(() => browser.onSession(s as unknown as BrowserSession));
+      act(() => browser.onSelect());
+      act(() => panel!.onDatasetsChange([15]));
+      expect(panel?.selected).toEqual({ assembly: "a.v1", gene: "G1" });
+
+      await act(async () => picker!.onChoose("a.v1"));
+      expect(s.clearSelection).toHaveBeenCalled();
+      expect(panel?.selected).toBeNull();
+      expect(panel?.datasetIds).toEqual([]);
+      expect(replace).toHaveBeenLastCalledWith(null, "", "/app/jbrowse?genome=a.v1&loc=Chr1%3A1..50000");
+    });
+  });
+
+  describe("gene panel", () => {
+    const at = (href: string) => {
+      cleanup();
+      window.history.replaceState(null, "", href);
+      render(<GenomeBrowserView loaded={loaded} picks={null} />);
+    };
+    afterEach(() => window.history.replaceState(null, "", "/"));
+
+    const clicked = (gene_id: unknown) => ({
+      views: [{ id: "v", type: "LinearGenomeView", assemblyNames: ["a.v1"] }],
+      selection: { get: (key: string) => (key === "gene_id" ? gene_id : undefined) },
+    });
+
+    it("is given the gene clicked in JBrowse, and nothing once the selection clears", () => {
+      const s = clicked("G1");
+      act(() => browser.onSession(s));
+      expect(panel?.selected).toBeNull();
+      act(() => browser.onSelect());
+      expect(panel?.selected).toEqual({ assembly: "a.v1", gene: "G1" });
+      act(() => {
+        (s as { selection?: unknown }).selection = undefined;
+        browser.onSelect();
+      });
+      expect(panel?.selected).toBeNull();
+    });
+
+    it("drops the gene once its genome's views are closed", () => {
+      const s = clicked("G1");
+      act(() => browser.onSession(s));
+      act(() => browser.onSelect());
+      act(() => browser.onChange()); // views unchanged
+      expect(panel?.selected).toEqual({ assembly: "a.v1", gene: "G1" });
+      act(() => {
+        s.views = [{ id: "w", type: "LinearGenomeView", assemblyNames: ["b.v2"] }];
+        browser.onChange();
+      });
+      expect(panel?.selected).toBeNull();
+    });
+
+    it("reads the datasets the address names, and records the picker's choice there", () => {
+      at("/app/jbrowse?genome=a.v1&loc=Chr1%3A1..9&datasets=15,x,12");
+      expect(panel?.datasetIds).toEqual([15, 12]);
+      act(() => panel!.onDatasetsChange([16]));
+      expect(panel?.datasetIds).toEqual([16]);
+      expect(window.location.pathname + window.location.search).toBe("/app/jbrowse?genome=a.v1&loc=Chr1%3A1..9&datasets=16");
+    });
+
+    it("keeps the datasets when picks are opened in place", async () => {
+      at("/app/jbrowse?genome=a.v1&datasets=15");
+      act(() => browser.onSession(session(["a.v1"])));
+      await act(() => search!.onOpenTogether("a.v1", [gene]));
+      expect(window.location.pathname + window.location.search).toBe("/app/jbrowse?genome=a.v1&genes=G1&datasets=15");
     });
   });
 });

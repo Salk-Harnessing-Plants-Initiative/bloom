@@ -102,4 +102,11 @@ describe("the genome browser page", () => {
     geneLinkRedirect.mockResolvedValue("/app/jbrowse?genome=a.v1&loc=Chr1%3A1..9");
     await expect(show({ genome: "a.v1", loc: "G1" })).rejects.toThrow("redirect /app/jbrowse?genome=a.v1&loc=Chr1%3A1..9");
   });
+
+  it("keeps the link's datasets on the way to the gene's place, dropping any that are not dataset IDs", async () => {
+    geneLinkRedirect.mockResolvedValue("/app/jbrowse?genome=a.v1&loc=Chr1%3A1..9");
+    await expect(show({ genome: "a.v1", loc: "G1", datasets: "15,x,12" })).rejects.toThrow(
+      "redirect /app/jbrowse?genome=a.v1&loc=Chr1%3A1..9&datasets=15%2C12",
+    );
+  });
 });

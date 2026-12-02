@@ -68,6 +68,12 @@ describe("links", () => {
     );
   });
 
+  it("names the single-cell dataset a link comes from, so the browser shows it", () => {
+    expect(geneInGenomeLink("athaliana_col0.v2", "AT1G01010", 15)).toBe(
+      "/app/jbrowse?genome=athaliana_col0.v2&loc=AT1G01010&datasets=15",
+    );
+  });
+
   it("tells a region from a gene", () => {
     expect(isRegion("Chr1:1..9")).toBe(true);
     expect(isRegion("AT1G01010")).toBe(false);
