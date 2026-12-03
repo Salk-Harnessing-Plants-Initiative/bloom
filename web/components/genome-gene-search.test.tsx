@@ -2,7 +2,7 @@
 /** The gene search: it covers the genomes open in the browser, labels each gene with its genome
  * version, and picks several genes from one genome to open together. */
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import type { GenePlace } from "@/lib/jbrowse/gene-links";
@@ -101,33 +101,66 @@ describe("GenomeGeneSearch", () => {
     const { onGoTo } = renderSearch();
     const box = screen.getByRole("searchbox");
     const matches = () => screen.queryByRole("group", { name: "Genes found" });
+    const pick = () => screen.getByLabelText("Pick AT1G01020 in a v1");
     type("AT1G0101");
     expect((await screen.findByRole("group", { name: "Genes found" })).className).toMatch(/absolute/);
-    expect(box.getAttribute("aria-expanded")).toBe("true");
 
-    fireEvent.keyDown(box, { key: "Escape" });
+    // Escape closes without clearing the box (its default would clear a search box) and keeps focus.
+    expect(fireEvent.keyDown(box, { key: "Escape" })).toBe(false);
     expect(matches()).toBeNull();
-    expect(box.getAttribute("aria-expanded")).toBe("false");
+    expect((box as HTMLInputElement).value).toBe("AT1G0101");
     expect(document.activeElement).toBe(box);
-    fireEvent.click(box); // clicking the box again reopens it
+    fireEvent.click(box); // a click reopens it
+    expect(matches()).toBeTruthy();
+    fireEvent.keyDown(box, { key: "Escape" });
+    fireEvent.keyDown(box, { key: "ArrowDown" }); // and so does ArrowDown
     expect(matches()).toBeTruthy();
 
-    const pick = screen.getByLabelText("Pick AT1G01020 in a v1");
-    fireEvent.mouseDown(pick);
-    fireEvent.click(pick);
+    fireEvent.mouseDown(pick());
+    fireEvent.click(pick());
     expect(matches()).toBeTruthy(); // picking keeps it open
 
-    fireEvent.mouseDown(document.body);
+    // Safari doesn't focus a clicked checkbox or button: the box blurs with no target. Still open.
+    fireEvent.blur(box, { relatedTarget: null });
+    expect(matches()).toBeTruthy();
+    fireEvent.blur(box, { relatedTarget: pick() }); // focus moving within the search
+    expect(matches()).toBeTruthy();
+    fireEvent.blur(pick(), { relatedTarget: document.body }); // focus leaving it
     expect(matches()).toBeNull();
-    fireEvent.click(box);
-    fireEvent.blur(screen.getByLabelText("Pick AT1G01020 in a v1"), { relatedTarget: document.body }); // focus left
 
+    fireEvent.click(box);
+    fireEvent.mouseDown(document.body);
     expect(matches()).toBeNull();
 
     fireEvent.click(box);
     fireEvent.click(screen.getAllByRole("button", { name: "AT1G01010" })[0]);
     expect(onGoTo).toHaveBeenCalled();
     expect(matches()).toBeNull();
+  });
+
+  it("keeps Escape working after a click inside the matches where the browser focuses no checkbox, as Safari", async () => {
+    renderSearch();
+    type("AT1G0101");
+    const list = await screen.findByRole("group", { name: "Genes found" });
+    // Safari focuses the nearest focusable ancestor of a clicked checkbox: the list, not the page.
+    expect(list.tabIndex).toBe(-1);
+    list.focus();
+    expect(document.activeElement).toBe(list);
+    fireEvent.keyDown(list, { key: "Escape" });
+    expect(screen.queryByRole("group", { name: "Genes found" })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("searchbox"));
+  });
+
+  it("closes the matches on a mousedown that the page under it stops, as JBrowse's ruler does", async () => {
+    const ruler = document.createElement("div");
+    ruler.addEventListener("mousedown", (e) => e.stopPropagation());
+    document.body.appendChild(ruler);
+    onTestFinished(() => ruler.remove());
+    renderSearch();
+    type("AT1G0101");
+    await screen.findByRole("group", { name: "Genes found" });
+    fireEvent.mouseDown(ruler);
+    expect(screen.queryByRole("group", { name: "Genes found" })).toBeNull();
   });
 
   it("closes the matches when the picks are opened together", async () => {
