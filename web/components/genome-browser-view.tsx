@@ -42,11 +42,11 @@ export function GenomeBrowserView({ loaded, picks }: { loaded: LoadedBrowserConf
   const choices = useMemo(() => genomeChoices(loaded), [loaded]);
   const panelRef = useRef<HTMLDivElement>(null);
 
-  // A clicked gene's panel is brought into view, below the browser.
+  // A gene clicked in the browser below brings its panel back into view when scrolled past.
   useEffect(() => {
     if (!selected || !panelRef.current) return;
-    const by = panelScroll(panelRef.current.getBoundingClientRect().top, window.innerHeight);
-    if (by > 0) window.scrollBy({ top: by, behavior: "smooth" });
+    const by = panelScroll(panelRef.current.getBoundingClientRect().top);
+    if (by < 0) window.scrollBy({ top: by, behavior: "smooth" });
   }, [selected]);
 
   const onSelect = useCallback(() => {
@@ -128,25 +128,39 @@ export function GenomeBrowserView({ loaded, picks }: { loaded: LoadedBrowserConf
     [loaded],
   );
 
+  const hasBloom = loaded.bloomGenomes.length > 0;
   return (
     <>
-      <div className="flex flex-wrap items-start gap-3 px-4">
-        <GenomePicker
-          choices={choices}
-          value={openGenomes.length === 1 ? openGenomes[0] : ""}
-          disabled={!ready}
-          onChoose={onChooseGenome}
-        />
-        {loaded.bloomGenomes.length > 0 && (
-          <GenomeGeneSearch
-            bloomBuilds={loaded.bloomBuilds}
-            openGenomes={searchedGenomes(openGenomes, defaultGenome)}
-            onGoTo={onGoTo}
-            onOpenTogether={onOpenTogether}
+      {/* Search on the left and the clicked gene on the right, side by side above the browser. */}
+      <div className={`grid gap-4 px-4 ${hasBloom ? "lg:grid-cols-2" : ""}`}>
+        <div className="min-w-0 space-y-2">
+          <GenomePicker
+            choices={choices}
+            value={openGenomes.length === 1 ? openGenomes[0] : ""}
+            disabled={!ready}
+            onChoose={onChooseGenome}
           />
+          {hasBloom && (
+            <GenomeGeneSearch
+              bloomBuilds={loaded.bloomBuilds}
+              openGenomes={searchedGenomes(openGenomes, defaultGenome)}
+              onGoTo={onGoTo}
+              onOpenTogether={onOpenTogether}
+            />
+          )}
+          {problem && <p className="text-sm text-red-700">{problem}</p>}
+        </div>
+        {hasBloom && (
+          <div ref={panelRef} className="min-w-0 lg:max-h-[22rem] lg:overflow-y-auto">
+            <GenomeGenePanel
+              selected={selected}
+              bloomBuilds={loaded.bloomBuilds}
+              datasetIds={datasetIds}
+              onDatasetsChange={onDatasetsChange}
+            />
+          </div>
         )}
       </div>
-      {problem && <p className="px-4 text-sm text-red-700">{problem}</p>}
       <JBrowseClient
         loaded={loaded}
         picks={picks}
@@ -155,16 +169,6 @@ export function GenomeBrowserView({ loaded, picks }: { loaded: LoadedBrowserConf
         onDefaultOpened={setDefaultGenome}
         onSelect={onSelect}
       />
-      {loaded.bloomGenomes.length > 0 && (
-        <div ref={panelRef}>
-          <GenomeGenePanel
-            selected={selected}
-            bloomBuilds={loaded.bloomBuilds}
-            datasetIds={datasetIds}
-            onDatasetsChange={onDatasetsChange}
-          />
-        </div>
-      )}
     </>
   );
 }

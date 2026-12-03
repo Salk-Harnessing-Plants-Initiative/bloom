@@ -79,16 +79,16 @@ export function GenomeGenePanel({
   const candidate = useRead(geneKey, () => readCandidate(supabase, selected!.gene));
 
   if (!selected) {
-    return <p className="px-4 text-sm text-stone-500">Click a gene in a Bloom genome to see Bloom&apos;s information on it.</p>;
+    return <p className="text-sm text-stone-500">Click a gene in a Bloom genome to see Bloom&apos;s information on it.</p>;
   }
   if (gene?.state === "done" && gene.value === null) return null; // a feature of another track
-  if (gene?.state === "failed") return <p className="px-4 text-sm text-red-700">{gene.message}</p>;
-  if (gene?.state !== "done" || !gene.value) return <p className="px-4 text-sm text-stone-500">Looking up {selected.gene}…</p>;
+  if (gene?.state === "failed") return <p className="text-sm text-red-700">{gene.message}</p>;
+  if (gene?.state !== "done" || !gene.value) return <p className="text-sm text-stone-500">Looking up {selected.gene}…</p>;
 
   return (
     <section
       aria-label={`Bloom's information on ${gene.value.id}`}
-      className="mx-4 mb-4 space-y-3 rounded border border-stone-200 bg-white p-3 text-sm"
+      className="space-y-3 rounded border border-stone-200 bg-white p-3 text-sm"
     >
       <div className="flex flex-wrap items-center gap-3">
         <h2 className="font-semibold text-stone-800">
