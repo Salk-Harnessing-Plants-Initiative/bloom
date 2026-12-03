@@ -70,5 +70,5 @@ if [ "$ERRORS" -gt 0 ]; then
   exit 1
 fi
 
-echo "ensure_bloommcp_data_dirs: TRAITS_DIR, PLOTS_DIR, ANALYSIS_OUTPUT are writable."
+echo "ensure_bloommcp_data_dirs: TRAITS_DIR, PLOTS_DIR, ANALYSIS_OUTPUT, GENOME_CACHE are writable."
 exit 0

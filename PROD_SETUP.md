@@ -31,7 +31,7 @@ the wiki pages linked at the bottom of this doc.
    ```
 
 4. **bloommcp data directories:** on a genuinely fresh host, nothing to do —
-   `bloommcp/data/{TRAITS_DIR,PLOTS_DIR,ANALYSIS_OUTPUT}` are provisioned
+   `bloommcp/data/{TRAITS_DIR,PLOTS_DIR,ANALYSIS_OUTPUT,GENOME_CACHE}` are provisioned
    automatically by the deploy workflow's preflight step (see "Deploying"
    below) before every deploy, no manual `mkdir`/`chown`/`chmod` needed. See
    `openspec/project.md`'s "bloommcp data directories" constraint for why.

@@ -127,6 +127,11 @@ TABLE_NOTES: dict[str, str] = {
         "genome version has at most one, found in genome_browser_builds by version_id. For "
         "sequence use genome_region and gene_sequence; for GO/KEGG terms, gene_annotation."
     ),
+    "genome_annotation_builds": (
+        "Each row is one annotation file of a genome version. For genes' terms with names "
+        "use gene_annotation; to read the file itself, read_json with this table and the "
+        "row's id."
+    ),
     "cyl_trait_by_experiment_wave": (
         "Averages every pipeline run's values, not only the latest, so it doesn't match "
         "the website's figures. " + _OLDER_DELETIONS_SHOW + " " + _TRAITS_ELSEWHERE
