@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import type { ClusterRow } from "@/components/expression-lib/cluster-expression";
 import { genomeLabel } from "@/lib/jbrowse/bloom-genomes";
@@ -63,12 +63,16 @@ export function GenomeGenePanel({
   bloomBuilds,
   datasetIds,
   onDatasetsChange,
+  onBusyChange,
 }: {
   selected: SelectedGene | null;
   bloomBuilds: Record<string, number>;
   /** The datasets the address names; empty shows the newest on the version. */
   datasetIds: number[];
   onDatasetsChange: (ids: number[]) => void;
+  /** Told, before the page paints, when the panel starts and stops reading, so the page can hold
+   * its height meanwhile instead of shrinking and regrowing. */
+  onBusyChange?: (busy: boolean) => void;
 }) {
   const supabase = useMemo(() => createClientSupabaseClient(), []);
   const reads = useMemo(() => datasetPageReads(), []);
@@ -79,17 +83,32 @@ export function GenomeGenePanel({
   const version = useRead(buildId === undefined ? null : String(buildId), () => readVersionDatasets(supabase, buildId!));
   const candidate = useRead(geneKey, () => readCandidate(supabase, selected!.gene));
 
+  // The dataset tables still reading, by key.
+  const [reading, setReading] = useState<string[]>([]);
+  const onReading = useCallback(
+    (key: string, on: boolean) =>
+      setReading((now) => (on ? (now.includes(key) ? now : [...now, key]) : now.includes(key) ? now.filter((k) => k !== key) : now)),
+    [],
+  );
+  const busy =
+    gene?.state === "loading" ||
+    (gene?.state === "done" && gene.value !== null && (version?.state === "loading" || reading.length > 0));
+  useLayoutEffect(() => onBusyChange?.(busy), [busy, onBusyChange]);
+
   if (!selected) {
     return <Placeholder>Click a gene in a Bloom genome to see Bloom&apos;s information on it.</Placeholder>;
   }
-  if (gene?.state === "done" && gene.value === null) return null; // a feature of another track
-  if (gene?.state === "failed") return <p className="text-sm text-red-700">{gene.message}</p>;
+  if (gene?.state === "done" && gene.value === null) {
+    // A feature of another track, or one without a Bloom gene.
+    return <Placeholder>{selected.gene} is not one of Bloom&apos;s genes in {genomeLabel(selected.assembly)}.</Placeholder>;
+  }
+  if (gene?.state === "failed") return <Placeholder failed>{gene.message}</Placeholder>;
   if (gene?.state !== "done" || !gene.value) return <Placeholder>Looking up {selected.gene}…</Placeholder>;
 
   return (
     <section
       aria-label={`Bloom's information on ${gene.value.id}`}
-      className="space-y-2 rounded border border-stone-200 bg-white p-3 text-sm"
+      className="min-h-[9rem] space-y-2 rounded border border-stone-200 bg-white p-3 text-sm"
     >
       {/* Stays in view while the strip scrolls down to later datasets. */}
       <div className="sticky top-0 z-10 flex flex-wrap items-center gap-x-3 gap-y-1 bg-white">
@@ -112,6 +131,7 @@ export function GenomeGenePanel({
           available={version.value.datasets}
           datasetIds={datasetIds}
           onDatasetsChange={onDatasetsChange}
+          onReading={onReading}
           read={(dataset) => datasetExpression(dataset, version.value.versionId, gene.value!, reads)}
         />
       )}
@@ -119,10 +139,13 @@ export function GenomeGenePanel({
   );
 }
 
-/** The panel's frame while no gene is shown, so the browser below keeps its place. */
-function Placeholder({ children }: { children: ReactNode }) {
+/** The panel's frame while no gene is shown, as tall as the smallest card (both 9rem), so the
+ * browser below keeps its place. */
+function Placeholder({ children, failed = false }: { children: ReactNode; failed?: boolean }) {
   return (
-    <p className="flex min-h-[9rem] items-center justify-center rounded border border-dashed border-stone-300 p-3 text-sm text-stone-500">
+    <p
+      className={`flex min-h-[9rem] items-center justify-center rounded border border-dashed border-stone-300 p-3 text-sm ${failed ? "text-red-700" : "text-stone-500"}`}
+    >
       {children}
     </p>
   );
@@ -150,6 +173,7 @@ function Datasets({
   available,
   datasetIds,
   onDatasetsChange,
+  onReading,
   read,
 }: {
   gene: BrowserGene;
@@ -157,6 +181,7 @@ function Datasets({
   available: BrowserDataset[];
   datasetIds: number[];
   onDatasetsChange: (ids: number[]) => void;
+  onReading: (key: string, on: boolean) => void;
   read: (dataset: BrowserDataset) => Promise<DatasetExpression>;
 }) {
   const { chosen, notes } = chooseDatasets(available, datasetIds);
@@ -220,6 +245,7 @@ function Datasets({
             gene={gene}
             read={read}
             reveal={dataset.id === added}
+            onReading={onReading}
             onRemove={
               chosen.length > 1 ? () => (setRefused(null), onDatasetsChange(shownIds.filter((id) => id !== dataset.id))) : undefined
             }
@@ -236,6 +262,7 @@ function DatasetTable({
   read,
   onRemove,
   reveal = false,
+  onReading,
 }: {
   dataset: BrowserDataset;
   gene: BrowserGene;
@@ -243,11 +270,17 @@ function DatasetTable({
   onRemove?: () => void;
   /** Scrolls this dataset into view once read: it was just added, maybe below the panel's fold. */
   reveal?: boolean;
+  onReading?: (key: string, on: boolean) => void;
 }) {
-  const result = useRead(`${dataset.id}\n${gene.id}`, () => read(dataset));
+  const readKey = `${dataset.id}\n${gene.id}`;
+  const result = useRead(readKey, () => read(dataset));
   const expression = result?.state === "done" ? result.value : null;
   const box = useRef<HTMLDivElement>(null);
   const readState = result?.state ?? "loading";
+  useLayoutEffect(() => {
+    onReading?.(readKey, readState === "loading");
+    return () => onReading?.(readKey, false);
+  }, [readKey, readState, onReading]);
   useEffect(() => {
     if (reveal && readState !== "loading") box.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
   }, [reveal, readState]);

@@ -76,14 +76,32 @@ describe("GenomeGenePanel", () => {
     expect(screen.getByText(/Click a gene in a Bloom genome/)).toBeTruthy();
   });
 
-  it("shows nothing for a feature that is not one of the build's genes", async () => {
+  it("keeps its frame, saying so, for a feature that is not one of the build's genes or a failed lookup", async () => {
     setUp();
     readBrowserGene.mockResolvedValue(null);
-    const { container } = render(
-      <GenomeGenePanel selected={SELECTED} bloomBuilds={BUILDS} datasetIds={[]} onDatasetsChange={vi.fn()} />,
-    );
-    await vi.waitFor(() => expect(readBrowserGene).toHaveBeenCalled());
-    await vi.waitFor(() => expect(container.textContent).toBe(""));
+    show();
+    expect(await screen.findByText("AT1G01010 is not one of Bloom's genes in athaliana.col-0.hpiv02 v1.")).toBeTruthy();
+
+    cleanup();
+    readBrowserGene.mockRejectedValue(new Error("The gene could not be looked up."));
+    show();
+    const failed = await screen.findByText("The gene could not be looked up.");
+    expect(failed.className).toMatch(/min-h-\[9rem\]/);
+    expect(failed.className).toMatch(/text-red-700/);
+  });
+
+  it("says it is busy from the click until every shown dataset is read, then that it is done", async () => {
+    setUp();
+    const late = Promise.withResolvers<unknown>();
+    datasetExpression.mockReturnValue(late.promise);
+    const onBusyChange = vi.fn();
+    show({ onBusyChange });
+    expect(onBusyChange).toHaveBeenLastCalledWith(true);
+    await screen.findByText("Reading expression…");
+    expect(onBusyChange).toHaveBeenLastCalledWith(true);
+    late.resolve(ROWS);
+    await screen.findByText("25.0%");
+    expect(onBusyChange).toHaveBeenLastCalledWith(false);
   });
 
   it("shows the newest dataset's table per cluster, with its UMAP link, orthologs and candidate status", async () => {
