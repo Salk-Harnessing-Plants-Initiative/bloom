@@ -72,6 +72,7 @@ dependencies = [
     # Security floor for h2, transitive via httpx[http2]: CVE-2026-71554
     # (fixed in 4.4.1), disclosed 2026-08-06. Open floor per repo convention.
     "h2>=4.4.1",
+    "pysam>=0.24.1,<0.25",
 ]
 
 [project.urls]

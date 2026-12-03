@@ -436,6 +436,8 @@ services:
       BLOOM_AGENT_KEY: ${BLOOM_AGENT_KEY}
       BLOOM_TRAITS_DIR: /app/data/TRAITS_DIR
       BLOOM_OUTPUT_DIR: /app/data/ANALYSIS_OUTPUT
+      # Checked copies of genome browser builds' files, for the genome tools (~2 GB on prod).
+      BLOOMMCP_GENOME_CACHE: /app/data/GENOME_CACHE
       BLOOM_PLOTS_DIR: /app/data/PLOTS_DIR
       BLOOMMCP_API_KEY: ${BLOOMMCP_API_KEY}
       # Verifies an optional X-Bloom-Identity header for usage tracking (#406)
@@ -491,6 +493,7 @@ services:
       - ./bloommcp/data/TRAITS_DIR:/app/data/TRAITS_DIR
       - ./bloommcp/data/PLOTS_DIR:/app/data/PLOTS_DIR
       - ./bloommcp/data/ANALYSIS_OUTPUT:/app/data/ANALYSIS_OUTPUT
+      - ./bloommcp/data/GENOME_CACHE:/app/data/GENOME_CACHE
     networks:
       - supanet
     healthcheck:

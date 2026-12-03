@@ -25,7 +25,8 @@ bloommcp/
 ├── data/                      # runtime artifacts (gitignored bind mount)
 │   ├── TRAITS_DIR/            # input CSVs from upstream pipelines
 │   ├── ANALYSIS_OUTPUT/       # versioned output of each workflow tool
-│   └── PLOTS_DIR/             # plots written by the plotting tools
+│   ├── PLOTS_DIR/             # plots written by the plotting tools
+│   └── GENOME_CACHE/          # checked copies of genome browser builds
 ├── source/                    # analysis primitives (port of sleap-roots-analyze)
 │   ├── outlier_visualization.py
 │   ├── pca.py

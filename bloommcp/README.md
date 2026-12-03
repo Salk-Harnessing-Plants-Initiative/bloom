@@ -33,6 +33,11 @@ Installable `uv` package under `src/bloom_mcp/`:
   (`data_access/scrna_de_reads.py`, `cluster_panel.py`, `de_choice.py`).
   `scrna_gene_cells` lists one gene's expressing cells with cell type, genotype, replicate
   and UMAP position, highest first, in pages (`gene_cells.py`, `_scrna_dataset.py`).
+  `genome_region`, `gene_sequence` and `gene_annotation` read a genome version's browser
+  build (sequence and gene models, from a checksum-checked local copy under
+  `BLOOMMCP_GENOME_CACHE`) and its annotation builds (GO, KEGG, MapMan); `read_json` reads
+  a value or a page of keys from a JSON result file named by its table row
+  (`_genome.py`, `data_access/genome_cache.py`, `genome_files.py`, `json_files.py`).
 - `bloom_mcp.tools` — shared helpers only (`_ports`, `_qc_shared`, `_consumer_utils`),
   not tools themselves
 - `bloom_mcp.manifest` — versioned, append-only analysis-artifact manifest/bookkeeping
