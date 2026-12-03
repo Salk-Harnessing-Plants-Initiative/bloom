@@ -110,7 +110,8 @@ export function GenomeGenePanel({
       aria-label={`Bloom's information on ${gene.value.id}`}
       className="min-h-[9rem] space-y-2 rounded border border-stone-200 bg-white p-3 text-sm"
     >
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      {/* Stays in view while the strip scrolls down to later datasets. */}
+      <div className="sticky top-0 z-10 flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-stone-100 bg-white pb-1">
         <h2 className="font-semibold text-stone-800">
           {gene.value.id}
           {gene.value.name && gene.value.name !== gene.value.id ? ` (${gene.value.name})` : ""}
@@ -291,6 +292,7 @@ function DatasetTable({
   );
 
   const rows = expression?.status === "rows" ? clusterOrder(expression.rows) : [];
+  const clusterCount = rows.filter((row) => row.ordinal !== null).length;
   const measures: [string, (row: ClusterRow) => string][] = [
     ["Cells", (row) => row.cells.toLocaleString()],
     ["% expressing", (row) => percent(row.share)],
@@ -306,7 +308,7 @@ function DatasetTable({
           ? { text: result.message, failed: true }
           : { text: expression!.message, failed: expression!.status === "error" };
     return (
-      <div ref={box} className="flex w-full items-baseline gap-2">
+      <div ref={box} className="flex w-full scroll-mt-12 items-baseline gap-2">
         {title}
         <p className={note.failed ? "text-red-700" : "text-stone-500"}>{note.text}</p>
         {remove}
@@ -314,9 +316,13 @@ function DatasetTable({
     );
   }
   return (
-    <div ref={box} className="min-w-0 rounded border border-stone-200 p-2">
+    <div ref={box} className="min-w-0 scroll-mt-12 rounded border border-stone-200 p-2">
       <div className="mb-1 flex items-center gap-2">
         {title}
+        {/* The number of clusters ("No cluster" isn't one), as the table may scroll past the edge. */}
+        <span className="text-stone-500">
+          {clusterCount} {clusterCount === 1 ? "cluster" : "clusters"}
+        </span>
         <Link
           href={`/app/expression/${dataset.speciesId}/${dataset.id}?gene=${encodeURIComponent(expression.geneName)}`}
           className={LINK}
@@ -330,7 +336,7 @@ function DatasetTable({
         <table className="text-right tabular-nums">
           <thead>
             <tr>
-              <th scope="row" className="sticky left-0 bg-white pr-3 text-left font-normal text-stone-500">
+              <th scope="col" className="sticky left-0 bg-white shadow-[1px_0_0_#e7e5e4] pr-3 text-left font-normal text-stone-500">
                 Cluster
               </th>
               {rows.map((row) => (
@@ -343,7 +349,10 @@ function DatasetTable({
           <tbody>
             {measures.map(([label, value]) => (
               <tr key={label}>
-                <th scope="row" className="sticky left-0 whitespace-nowrap bg-white pr-3 text-left font-normal text-stone-500">
+                <th
+                  scope="row"
+                  className="sticky left-0 whitespace-nowrap bg-white pr-3 text-left font-normal text-stone-500 shadow-[1px_0_0_#e7e5e4]"
+                >
                   {label}
                 </th>
                 {rows.map((row) => (

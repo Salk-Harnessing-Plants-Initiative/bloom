@@ -2,7 +2,7 @@
 /** The gene search: it covers the genomes open in the browser, labels each gene with its genome
  * version, and picks several genes from one genome to open together. */
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import type { GenePlace } from "@/lib/jbrowse/gene-links";
@@ -97,24 +97,78 @@ describe("GenomeGeneSearch", () => {
     expect(onGoTo).toHaveBeenCalledWith(place("AT1G01010", "b.v2"));
   });
 
-  it("drops the matches down over the page, closed by Escape, a click elsewhere, or going to a gene", async () => {
+  it("drops the matches down over the page, closed by Escape, a click or focus elsewhere, or going to a gene", async () => {
     const { onGoTo } = renderSearch();
+    const box = screen.getByRole("searchbox");
+    const matches = () => screen.queryByRole("group", { name: "Genes found" });
+    const pick = () => screen.getByLabelText("Pick AT1G01020 in a v1");
     type("AT1G0101");
-    const list = await screen.findByRole("listbox", { name: "Genes found" });
-    expect(list.className).toMatch(/absolute/);
+    expect((await screen.findByRole("group", { name: "Genes found" })).className).toMatch(/absolute/);
 
-    fireEvent.keyDown(screen.getByRole("searchbox"), { key: "Escape" });
-    expect(screen.queryByRole("listbox")).toBeNull();
-    fireEvent.focus(screen.getByRole("searchbox"));
-    fireEvent.click(screen.getByLabelText("Pick AT1G01020 in a v1"));
-    expect(screen.getByRole("listbox")).toBeTruthy(); // picking keeps it open
+    // Escape closes without clearing the box (its default would clear a search box) and keeps focus.
+    expect(fireEvent.keyDown(box, { key: "Escape" })).toBe(false);
+    expect(matches()).toBeNull();
+    expect((box as HTMLInputElement).value).toBe("AT1G0101");
+    expect(document.activeElement).toBe(box);
+    fireEvent.click(box); // a click reopens it
+    expect(matches()).toBeTruthy();
+    fireEvent.keyDown(box, { key: "Escape" });
+    fireEvent.keyDown(box, { key: "ArrowDown" }); // and so does ArrowDown
+    expect(matches()).toBeTruthy();
 
+    fireEvent.mouseDown(pick());
+    fireEvent.click(pick());
+    expect(matches()).toBeTruthy(); // picking keeps it open
+
+    // Safari doesn't focus a clicked checkbox or button: the box blurs with no target. Still open.
+    fireEvent.blur(box, { relatedTarget: null });
+    expect(matches()).toBeTruthy();
+    fireEvent.blur(box, { relatedTarget: pick() }); // focus moving within the search
+    expect(matches()).toBeTruthy();
+    fireEvent.blur(pick(), { relatedTarget: document.body }); // focus leaving it
+    expect(matches()).toBeNull();
+
+    fireEvent.click(box);
     fireEvent.mouseDown(document.body);
-    expect(screen.queryByRole("listbox")).toBeNull();
-    fireEvent.focus(screen.getByRole("searchbox"));
+    expect(matches()).toBeNull();
+
+    fireEvent.click(box);
     fireEvent.click(screen.getAllByRole("button", { name: "AT1G01010" })[0]);
     expect(onGoTo).toHaveBeenCalled();
-    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(matches()).toBeNull();
+  });
+
+  it("keeps Escape working after a click inside the matches where the browser focuses no checkbox, as Safari", async () => {
+    renderSearch();
+    type("AT1G0101");
+    const list = await screen.findByRole("group", { name: "Genes found" });
+    // Safari focuses the nearest focusable ancestor of a clicked checkbox: the list, not the page.
+    expect(list.tabIndex).toBe(-1);
+    list.focus();
+    expect(document.activeElement).toBe(list);
+    fireEvent.keyDown(list, { key: "Escape" });
+    expect(screen.queryByRole("group", { name: "Genes found" })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("searchbox"));
+  });
+
+  it("closes the matches on a mousedown that the page under it stops, as JBrowse's ruler does", async () => {
+    const ruler = document.createElement("div");
+    ruler.addEventListener("mousedown", (e) => e.stopPropagation());
+    document.body.appendChild(ruler);
+    onTestFinished(() => ruler.remove());
+    renderSearch();
+    type("AT1G0101");
+    await screen.findByRole("group", { name: "Genes found" });
+    fireEvent.mouseDown(ruler);
+    expect(screen.queryByRole("group", { name: "Genes found" })).toBeNull();
+  });
+
+  it("closes the matches when the picks are opened together", async () => {
+    renderSearch();
+    type("AT1G0101");
+    fireEvent.click(await screen.findByLabelText("Pick AT1G01020 in a v1"));
+    fireEvent.click(screen.getByRole("button", { name: "Open together" }));
+    expect(screen.queryByRole("group", { name: "Genes found" })).toBeNull();
   });
 
   it("keeps to the picked genome, then opens the picks together", async () => {

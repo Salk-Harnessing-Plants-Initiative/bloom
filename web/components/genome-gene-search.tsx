@@ -34,15 +34,18 @@ export function GenomeGeneSearch({ bloomBuilds, openGenomes, onGoTo, onOpenToget
   const [failed, setFailed] = useState(false);
   const [picks, setPicks] = useState<GenePlace[]>([]);
   const [opening, setOpening] = useState(false);
-  // The results drop down over the page; closed by Escape, a click elsewhere, or going to a gene.
+  // The results drop down over the page; closed by Escape, a click or focus elsewhere, going to a
+  // gene, or opening the picks.
   const [open, setOpen] = useState(true);
   const root = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     const away = (e: MouseEvent) => {
       if (root.current && !root.current.contains(e.target as Node)) setOpen(false);
     };
-    document.addEventListener("mousedown", away);
-    return () => document.removeEventListener("mousedown", away);
+    // Capture: JBrowse stops mousedown on its ruler and overview before it reaches the document.
+    document.addEventListener("mousedown", away, true);
+    return () => document.removeEventListener("mousedown", away, true);
   }, []);
 
   const picked = picks[0] ?? null;
@@ -94,6 +97,7 @@ export function GenomeGeneSearch({ bloomBuilds, openGenomes, onGoTo, onOpenToget
   const groups = groupByGenome(shown);
   const openTogether = () => {
     setOpening(true);
+    setOpen(false);
     onOpenTogether(picks[0].assembly, picks).finally(() => setOpening(false));
   };
 
@@ -101,13 +105,28 @@ export function GenomeGeneSearch({ bloomBuilds, openGenomes, onGoTo, onOpenToget
     <div
       ref={root}
       className="relative flex flex-wrap items-center gap-x-3 gap-y-1 text-sm"
-      onKeyDown={(e) => e.key === "Escape" && setOpen(false)}
+      onKeyDown={(e) => {
+        if (e.key === "ArrowDown" && e.target === input.current) {
+          setOpen(true);
+          return;
+        }
+        if (e.key !== "Escape") return;
+        e.preventDefault(); // Chrome and Safari would also clear the search box
+        setOpen(false);
+        input.current?.focus();
+      }}
+      onBlur={(e) => {
+        // Only focus landing outside closes it: Safari doesn't focus a clicked button or checkbox,
+        // so a click inside blurs with no target, and clicks outside are caught on mousedown.
+        if (e.relatedTarget && !root.current?.contains(e.relatedTarget)) setOpen(false);
+      }}
     >
       <input
+        ref={input}
         type="search"
         value={text}
         onChange={(e) => (setText(e.target.value), setOpen(true))}
-        onFocus={() => setOpen(true)}
+        onClick={() => setOpen(true)}
         placeholder="Find a gene by ID or name, e.g. AT1G01010"
         aria-label="Find a gene in Bloom's genomes"
         className="w-80 rounded border border-stone-300 px-2 py-1"
@@ -137,11 +156,15 @@ export function GenomeGeneSearch({ bloomBuilds, openGenomes, onGoTo, onOpenToget
       )}
       {full && <span className="text-stone-500">At most {MAX_PICKS} genes can be opened together.</span>}
       {failed && <span className="text-red-700">Genes could not be searched.</span>}
+      {/* z-30 puts it over the page; JBrowse's own layers stay under it as its box is `isolate`. */}
       {open && matches && !failed && (
         <div
-          role="listbox"
+          role="group"
           aria-label="Genes found"
-          className="absolute left-0 top-full z-30 mt-1 max-h-80 w-[40rem] max-w-[calc(100vw-2rem)] overflow-y-auto rounded border border-stone-200 bg-white p-2 shadow-lg"
+          // Focusable (not by Tab) so Safari, which doesn't focus a clicked checkbox or button, puts
+          // focus here instead of on the page, and Escape still reaches the search.
+          tabIndex={-1}
+          className="absolute left-0 top-full z-30 mt-1 max-h-80 w-[40rem] max-w-[calc(100vw-2rem)] overflow-y-auto rounded border border-stone-200 bg-white p-2 shadow-lg outline-none"
         >
           {shown.length === 0 && <p className="text-stone-500">No gene in {searchedText} matches.</p>}
           {groups.map((group) => (
