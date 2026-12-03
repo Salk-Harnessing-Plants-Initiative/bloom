@@ -46,6 +46,7 @@ type PanelProps = {
   selected: { assembly: string; gene: string } | null;
   datasetIds: number[];
   onDatasetsChange: (ids: number[]) => void;
+  onBusyChange: (busy: boolean) => void;
 };
 let panel: PanelProps | undefined;
 vi.mock("@/components/genome-gene-panel", () => ({
@@ -103,6 +104,35 @@ describe("GenomeBrowserView", () => {
     expect(search).toBeUndefined();
     expect(panel).toBeUndefined();
     expect(screen.queryByRole("region", { name: "Clicked gene" })).toBeNull();
+  });
+
+  it("holds the strip at its settled height while the panel reads, then lets it follow its content", () => {
+    let resized = () => {};
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          resized = callback;
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    let height = 300;
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(() => height);
+    cleanup();
+    render(<GenomeBrowserView loaded={loaded} picks={null} />);
+    const strip = screen.getByRole("region", { name: "Clicked gene" });
+
+    resized(); // settled at 300
+    act(() => panel!.onBusyChange(true));
+    expect(strip.style.minHeight).toBe("300px");
+    height = 120;
+    resized(); // shrinks while busy: not taken as settled
+    act(() => panel!.onBusyChange(false));
+    expect(strip.style.minHeight).toBe("");
+    act(() => panel!.onBusyChange(true));
+    expect(strip.style.minHeight).toBe("300px");
   });
 
   it("puts the genome and search on one line, then the clicked gene, then the browser", () => {
