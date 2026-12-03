@@ -158,6 +158,11 @@ def cds_problems(cds: str, protein: str) -> list[str]:
         problems.append(f"CDS length {len(cds)} is not a multiple of 3")
     if not cds.upper().startswith("ATG"):
         problems.append("does not start with ATG")
+    unknown = protein.count("X")
+    if unknown:
+        problems.append(
+            f"has {unknown} codon{'s' if unknown > 1 else ''} with an unknown base (X)"
+        )
     if "*" in protein.rstrip("*"):
         problems.append("has an internal stop codon")
     if not protein.endswith("*"):

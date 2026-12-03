@@ -167,3 +167,44 @@ def test_a_fetch_problem_names_the_version(genome):
     assert "tiny.v1: The genome's files couldn't be fetched" in refused(
         genome_region, {"genome": "tiny"}
     )
+
+
+# --- small guards ------------------------------------------------------------------------
+
+
+def test_a_non_ascii_digit_key_is_not_found_not_a_crash(genome):
+    key = ["genes", "G1", "terms", "²"]
+    message = refused(
+        read_json, {"table": "genome_annotation_builds", "id": 21, "key": key}
+    )
+    assert message.startswith(f"invalid_input: The file has no {key}")
+
+
+def test_a_file_too_large_once_unzipped_is_refused(genome, monkeypatch):
+    monkeypatch.setattr(json_files, "MAX_UNZIPPED_BYTES", 100)
+    message = refused(read_json, {"table": "genome_annotation_builds", "id": 21})
+    assert "too large once unzipped" in message
+
+
+def test_gene_matches_past_the_cap_say_so(genome, monkeypatch):
+    db, _ = genome
+    monkeypatch.setattr(genome_reads, "MAX_GENE_MATCHES", 2)
+    genes = db.tables["genome_browser_genes"]
+    for gene_id in ("G7", "G8"):
+        genes.append(dict(genes[1], gene_id=gene_id, gene_name="MYB41"))
+    result = gene_sequence({"genome": "tiny", "gene": "MYB41"})
+    assert len(result.matches) == 2 and "at least 2 genes match" in result.notes[0]
+
+
+def test_a_coding_gene_over_the_span_cap_is_refused(genome, monkeypatch):
+    monkeypatch.setattr(sequence_module, "MAX_CODING_SPAN", 10)
+    message = refused(gene_sequence, {"genome": "tiny", "gene": "G1"})
+    assert "G1 in tiny.v1 spans 90 bases" in message
+
+
+def test_unknown_bases_are_named():
+    from bloom_mcp.data_access import genome_files
+
+    cds = "ATGNNNTAA"
+    problems = genome_files.cds_problems(cds, genome_files.translate(cds))
+    assert "has 1 codon with an unknown base (X)" in problems

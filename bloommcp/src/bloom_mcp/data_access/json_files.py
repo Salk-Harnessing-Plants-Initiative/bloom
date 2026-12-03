@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import gzip
 import hashlib
+import io
 import json
 import threading
 from collections import OrderedDict
@@ -17,6 +18,8 @@ from typing import Any
 from .file_ports import FileReader
 
 MAX_FILE_BYTES = 25 * 1024**2
+# Most a gzipped file may unzip to.
+MAX_UNZIPPED_BYTES = 250 * 1024**2
 # Parsed files kept in memory, newest use last.
 MAX_LOADED = 8
 MAX_KEYS_PER_PAGE = 200
@@ -71,8 +74,8 @@ def load(table: str, row: dict[str, Any], reader: FileReader) -> Any:
     ):
         raise JsonFileProblem("This file doesn't match Bloom's record of it.")
     try:
-        parsed = json.loads(gzip.decompress(data) if data[:2] == b"\x1f\x8b" else data)
-    except (OSError, ValueError):
+        parsed = json.loads(_unzipped(data) if data[:2] == b"\x1f\x8b" else data)
+    except (OSError, ValueError, EOFError):
         raise JsonFileProblem("This file isn't valid JSON.") from None
     with _lock:
         _loaded[key] = parsed
@@ -81,13 +84,26 @@ def load(table: str, row: dict[str, Any], reader: FileReader) -> Any:
     return parsed
 
 
+def _unzipped(data: bytes) -> bytes:
+    with gzip.GzipFile(fileobj=io.BytesIO(data)) as unzipping:
+        out = unzipping.read(MAX_UNZIPPED_BYTES + 1)
+    if len(out) > MAX_UNZIPPED_BYTES:
+        raise JsonFileProblem("This file is too large once unzipped to read here.")
+    return out
+
+
 def at(document: Any, path: list[str]) -> Any:
     """The value at `path`, one key (or list index) per step; KeyError names the step."""
     value = document
     for step, key in enumerate(path):
         if isinstance(value, dict) and key in value:
             value = value[key]
-        elif isinstance(value, list) and key.isdigit() and int(key) < len(value):
+        elif (
+            isinstance(value, list)
+            and key.isascii()
+            and key.isdigit()
+            and int(key) < len(value)
+        ):
             value = value[int(key)]
         else:
             raise KeyError(path[: step + 1])

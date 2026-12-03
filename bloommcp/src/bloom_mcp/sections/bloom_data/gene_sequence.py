@@ -14,6 +14,8 @@ from . import _genome
 from ._common import fix_request, logs_call, reports_read_errors
 
 MAX_GENOMIC_BASES = 50_000
+# Most of a gene's span read to join its CDS parts.
+MAX_CODING_SPAN = 2_000_000
 MAX_TRANSCRIPTS = 20
 NOTE = (
     "Sequences are on the gene's own strand, 5' to 3'. Coordinates are 1-based with both "
@@ -99,6 +101,11 @@ def gene_sequence(params: GeneSequenceParams) -> GeneSequenceResult:
         )
     if len(match.rows) > 1:
         result.matches = [_gene(row) for row in match.rows]
+        if len(match.rows) >= genome_reads.MAX_GENE_MATCHES:
+            result.notes.append(
+                f"Showing the first {len(match.rows)}: at least {len(match.rows)} "
+                "genes match; ask by gene id."
+            )
         return result
     row = match.rows[0]
     result.gene = _gene(row)
@@ -179,6 +186,12 @@ def _coding(
     opened: _genome.Opened, row: dict[str, Any], kind: str, out: GeneSequenceResult
 ) -> None:
     contig, start, end = row["contig"], row["gene_start"], row["gene_end"]
+    if end - start + 1 > MAX_CODING_SPAN:
+        raise fix_request(
+            f"{row['gene_id']} in {opened.version.label} spans {end - start + 1:,} "
+            f"bases; at most {MAX_CODING_SPAN:,} are read to join its CDS.",
+            "Read its CDS parts with genome_region and features only.",
+        )
     parts = genome_files.features(opened.folder, contig, start, end)
     transcripts = [t for t in genome_files.transcripts(parts, row["gene_id"]) if t.cds]
     if out.transcript is not None:
