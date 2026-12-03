@@ -124,7 +124,8 @@ TABLE_NOTES: dict[str, str] = {
     ),
     "genome_browser_genes": (
         "Gene positions are 1-based, both ends included. Only ready builds' genes show; a "
-        "genome version has at most one, found in genome_browser_builds by version_id."
+        "genome version has at most one, found in genome_browser_builds by version_id. For "
+        "sequence use genome_region and gene_sequence; for GO/KEGG terms, gene_annotation."
     ),
     "cyl_trait_by_experiment_wave": (
         "Averages every pipeline run's values, not only the latest, so it doesn't match "
