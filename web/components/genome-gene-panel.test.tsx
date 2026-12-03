@@ -152,6 +152,12 @@ describe("GenomeGenePanel", () => {
     expect(values(/^% expressing$/)).toEqual(["10.0%", "11.0%", "20.0%", "30.0%", "0.0%"]);
     expect(values(/^Mean/)).toEqual(["0.010", "0.011", "0.020", "0.030", "0.000"]);
     expect(screen.getByText("4 clusters")).toBeTruthy(); // cells in no cluster are not a cluster
+    // The label column stays put with an edge drawn as a shadow, which scrolls with it (a border may not).
+    for (const label of [screen.getByRole("columnheader", { name: "Cluster" }), screen.getByRole("rowheader", { name: "Cells" })]) {
+      expect(label.className).toMatch(/sticky left-0/);
+      expect(label.className).toMatch(/shadow-\[1px_0_0_/);
+    }
+    expect(screen.getByRole("heading", { level: 2 }).parentElement!.className).toMatch(/sticky top-0/);
   });
 
   it("gives a dataset without the gene one line with its name, and no table", async () => {
