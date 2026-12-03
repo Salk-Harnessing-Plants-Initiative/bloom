@@ -36,3 +36,14 @@ body {
   border: 1px solid rgb(229 229 229);
   border-radius: 10px;
 }
+
+/* JBrowse sizes itself to the full screen height; held shorter so the gene panel shows below it,
+   with the views and the drawer scrolling inside. */
+.bloom-jbrowse .MuiScopedCssBaseline-root > div {
+  height: max(60vh, 28rem);
+  grid-template-rows: minmax(0, 1fr);
+}
+.bloom-jbrowse .MuiScopedCssBaseline-root > div > div:has(> header) {
+  height: 100%;
+  grid-template-rows: [menubar] min-content [components] minmax(0, 1fr);
+}

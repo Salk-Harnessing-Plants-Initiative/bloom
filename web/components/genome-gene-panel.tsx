@@ -23,7 +23,15 @@ const BUTTON = "rounded border border-stone-300 px-2 py-0.5 hover:bg-stone-50 di
 const reason = (err: unknown) => (err instanceof Error ? err.message : String(err));
 const percent = (share: number) => `${(share * 100).toFixed(1)}%`;
 const clusterLabel = (row: ClusterRow) =>
-  row.ordinal === null ? "No cluster" : row.name ? `${row.cluster_id} · ${row.name}` : row.cluster_id;
+  row.ordinal === null ? "No cluster" : row.name && row.name !== row.cluster_id ? `${row.cluster_id} · ${row.name}` : row.cluster_id;
+const byNumber = new Intl.Collator(undefined, { numeric: true });
+/** Clusters by ID with numbers in numeric order (c2 before c10), cells in no cluster last. */
+export const clusterOrder = (rows: readonly ClusterRow[]) =>
+  [...rows].sort((a, b) =>
+    a.cluster_id === null || b.cluster_id === null
+      ? Number(a.cluster_id === null) - Number(b.cluster_id === null)
+      : byNumber.compare(a.cluster_id, b.cluster_id),
+  );
 
 type Loading<T> = { state: "loading" } | { state: "done"; value: T } | { state: "failed"; message: string };
 
@@ -78,7 +86,10 @@ export function GenomeGenePanel({
   if (gene?.state !== "done" || !gene.value) return <p className="px-4 text-sm text-stone-500">Looking up {selected.gene}…</p>;
 
   return (
-    <section aria-label={`Bloom's information on ${gene.value.id}`} className="space-y-3 px-4 pb-4 text-sm">
+    <section
+      aria-label={`Bloom's information on ${gene.value.id}`}
+      className="mx-4 mb-4 space-y-3 rounded border border-stone-200 bg-white p-3 text-sm"
+    >
       <div className="flex flex-wrap items-center gap-3">
         <h2 className="font-semibold text-stone-800">
           {gene.value.id}
@@ -214,51 +225,61 @@ function DatasetTable({
 }) {
   const result = useRead(`${dataset.id}\n${gene.id}`, () => read(dataset));
   const expression = result?.state === "done" ? result.value : null;
+  const title = <h3 className="font-medium text-stone-800">{dataset.name}</h3>;
+  const remove = onRemove && (
+    <button type="button" className="ml-auto text-stone-500 hover:text-stone-800" aria-label={`Stop showing ${dataset.name}`} onClick={onRemove}>
+      ×
+    </button>
+  );
+
+  // Without a table to show, the dataset takes one line.
+  if (expression?.status !== "rows") {
+    const note =
+      !result || result.state === "loading"
+        ? { text: "Reading expression…", failed: false }
+        : result.state === "failed"
+          ? { text: result.message, failed: true }
+          : { text: expression!.message, failed: expression!.status === "error" };
+    return (
+      <div className="flex w-full items-baseline gap-2">
+        {title}
+        <p className={note.failed ? "text-red-700" : "text-stone-500"}>{note.text}</p>
+        {remove}
+      </div>
+    );
+  }
   return (
     <div className="min-w-[18rem] rounded border border-stone-200 p-2">
       <div className="mb-1 flex items-center gap-2">
-        <h3 className="font-medium text-stone-800">{dataset.name}</h3>
-        {expression?.status === "rows" && (
-          <Link
-            href={`/app/expression/${dataset.speciesId}/${dataset.id}?gene=${encodeURIComponent(expression.geneName)}`}
-            className={LINK}
-          >
-            UMAP
-          </Link>
-        )}
-        {onRemove && (
-          <button type="button" className="ml-auto text-stone-500 hover:text-stone-800" aria-label={`Stop showing ${dataset.name}`} onClick={onRemove}>
-            ×
-          </button>
-        )}
+        {title}
+        <Link
+          href={`/app/expression/${dataset.speciesId}/${dataset.id}?gene=${encodeURIComponent(expression.geneName)}`}
+          className={LINK}
+        >
+          UMAP
+        </Link>
+        {remove}
       </div>
-      {(!result || result.state === "loading") && <p className="text-stone-500">Reading expression…</p>}
-      {result?.state === "failed" && <p className="text-red-700">{result.message}</p>}
-      {expression && expression.status !== "rows" && (
-        <p className={expression.status === "error" ? "text-red-700" : "text-stone-600"}>{expression.message}</p>
-      )}
-      {expression?.status === "rows" && (
-        <table className="text-left">
-          <thead className="text-stone-500">
-            <tr>
-              <th className="pr-3 font-normal">Cluster</th>
-              <th className="pr-3 text-right font-normal">Cells</th>
-              <th className="pr-3 text-right font-normal">% expressing</th>
-              <th className="text-right font-normal">Mean (all cells{dataset.units ? `, ${dataset.units}` : ""})</th>
+      <table className="text-left">
+        <thead className="text-stone-500">
+          <tr>
+            <th className="pr-3 font-normal">Cluster</th>
+            <th className="pr-3 text-right font-normal">Cells</th>
+            <th className="pr-3 text-right font-normal">% expressing</th>
+            <th className="text-right font-normal">Mean (all cells{dataset.units ? `, ${dataset.units}` : ""})</th>
+          </tr>
+        </thead>
+        <tbody>
+          {clusterOrder(expression.rows).map((row) => (
+            <tr key={row.ordinal ?? "none"}>
+              <td className="pr-3">{clusterLabel(row)}</td>
+              <td className="pr-3 text-right tabular-nums">{row.cells.toLocaleString()}</td>
+              <td className="pr-3 text-right tabular-nums">{percent(row.share)}</td>
+              <td className="text-right tabular-nums">{row.mean.toFixed(3)}</td>
             </tr>
-          </thead>
-          <tbody>
-            {expression.rows.map((row) => (
-              <tr key={row.ordinal ?? "none"}>
-                <td className="pr-3">{clusterLabel(row)}</td>
-                <td className="pr-3 text-right tabular-nums">{row.cells.toLocaleString()}</td>
-                <td className="pr-3 text-right tabular-nums">{percent(row.share)}</td>
-                <td className="text-right tabular-nums">{row.mean.toFixed(3)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }

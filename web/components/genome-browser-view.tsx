@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { GenomeGenePanel } from "@/components/genome-gene-panel";
 import { GenomeGeneSearch } from "@/components/genome-gene-search";
@@ -21,7 +21,7 @@ import {
 import { browserLink, genomeLink, type GenePlace } from "@/lib/jbrowse/gene-links";
 import { genomeChoices, viewsForGenome } from "@/lib/jbrowse/genome-choice";
 import { bloomTracks } from "@/lib/jbrowse/launch";
-import { selectedGene, type SelectedGene } from "@/lib/jbrowse/selected-gene";
+import { panelScroll, selectedGene, type SelectedGene } from "@/lib/jbrowse/selected-gene";
 import { picksLink, type PicksPlan } from "@/lib/jbrowse/several-genes";
 
 const reason = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -40,6 +40,14 @@ export function GenomeBrowserView({ loaded, picks }: { loaded: LoadedBrowserConf
     typeof window === "undefined" ? [] : parseDatasetsParam(new URLSearchParams(window.location.search).get(DATASETS_PARAM)),
   );
   const choices = useMemo(() => genomeChoices(loaded), [loaded]);
+  const panelRef = useRef<HTMLDivElement>(null);
+
+  // A clicked gene's panel is brought into view, below the browser.
+  useEffect(() => {
+    if (!selected || !panelRef.current) return;
+    const by = panelScroll(panelRef.current.getBoundingClientRect().top, window.innerHeight);
+    if (by > 0) window.scrollBy({ top: by, behavior: "smooth" });
+  }, [selected]);
 
   const onSelect = useCallback(() => {
     const next = selectedGene(session.current, loaded.bloomBuilds);
@@ -148,12 +156,14 @@ export function GenomeBrowserView({ loaded, picks }: { loaded: LoadedBrowserConf
         onSelect={onSelect}
       />
       {loaded.bloomGenomes.length > 0 && (
-        <GenomeGenePanel
-          selected={selected}
-          bloomBuilds={loaded.bloomBuilds}
-          datasetIds={datasetIds}
-          onDatasetsChange={onDatasetsChange}
-        />
+        <div ref={panelRef}>
+          <GenomeGenePanel
+            selected={selected}
+            bloomBuilds={loaded.bloomBuilds}
+            datasetIds={datasetIds}
+            onDatasetsChange={onDatasetsChange}
+          />
+        </div>
       )}
     </>
   );

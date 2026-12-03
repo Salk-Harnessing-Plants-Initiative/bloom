@@ -268,6 +268,17 @@ describe("GenomeBrowserView", () => {
       expect(panel?.selected).toBeNull();
     });
 
+    it("scrolls a clicked gene's panel into view when it starts below the screen's middle", () => {
+      const scrollBy = vi.fn();
+      vi.stubGlobal("scrollBy", scrollBy);
+      const box = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ top: 900 } as DOMRect);
+      act(() => browser.onSession(clicked("G1")));
+      act(() => browser.onSelect());
+      expect(scrollBy).toHaveBeenCalledWith({ top: 900 - window.innerHeight / 2, behavior: "smooth" });
+      box.mockRestore();
+      vi.unstubAllGlobals();
+    });
+
     it("drops the gene once its genome's views are closed", () => {
       const s = clicked("G1");
       act(() => browser.onSession(s));

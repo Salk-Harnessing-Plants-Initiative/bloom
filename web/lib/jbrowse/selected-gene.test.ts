@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { selectedGene } from "./selected-gene";
+import { panelScroll, selectedGene } from "./selected-gene";
 
 const BUILDS = { "athaliana.col-0.hpiv02.v1": 7, "tair10.v1": 3 };
 const LGV = "LinearGenomeView";
@@ -58,5 +58,16 @@ describe("selectedGene", () => {
     expect(selectedGene(session(undefined, bloom), BUILDS)).toBeNull();
     expect(selectedGene(session({ trackId: "x" }, bloom), BUILDS)).toBeNull();
     expect(selectedGene(null, BUILDS)).toBeNull();
+  });
+});
+
+describe("panelScroll", () => {
+  it("scrolls a panel below the screen's middle up to it", () => {
+    expect(panelScroll(900, 800)).toBe(500);
+  });
+
+  it("leaves a panel already in the screen's top half where it is", () => {
+    expect(panelScroll(400, 800)).toBe(0);
+    expect(panelScroll(-50, 800)).toBe(0);
   });
 });
