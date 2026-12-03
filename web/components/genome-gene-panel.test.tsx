@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** The panel under the genome browser: what it shows for a selected gene, and the dataset choice. */
+/** The gene strip above the genome browser: what it shows for a selected gene, and the dataset choice. */
 
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
@@ -119,14 +119,39 @@ describe("GenomeGenePanel", () => {
     expect(screen.queryByRole("link", { name: "Genes page" })).toBeNull();
   });
 
-  it("lists clusters in numeric order, cells in no cluster last, and an ID that is its own name once", async () => {
+  it("lists clusters in numeric order, cells in no cluster last, each value under its own cluster", async () => {
     setUp();
-    const row = (cluster_id: string | null, ordinal: number | null) => ({ ...ROWS.rows[0], ordinal, cluster_id, name: cluster_id });
-    datasetExpression.mockResolvedValue({ ...ROWS, rows: [row("c0", 0), row("c1", 1), row("c10", 2), row("c2", 3), row(null, null)] });
+    // Each cluster has its own numbers, given out of order, so a row out of step with the header shows.
+    const row = (cluster_id: string | null, ordinal: number | null, cells: number, share: number, mean: number) => ({
+      ordinal,
+      cluster_id,
+      name: cluster_id,
+      cells,
+      expressing: Math.round(cells * share),
+      share,
+      mean,
+    });
+    datasetExpression.mockResolvedValue({
+      ...ROWS,
+      rows: [
+        row("c10", 2, 30, 0.3, 0.03),
+        row(null, null, 4, 0, 0),
+        row("c0", 0, 10, 0.1, 0.01),
+        row("c2", 3, 20, 0.2, 0.02),
+        row("c1", 1, 11, 0.11, 0.011),
+      ],
+    });
     show();
     await screen.findByText("c10");
-    const labels = screen.getAllByRole("columnheader").map((c) => c.textContent);
-    expect(labels).toEqual(["c0", "c1", "c2", "c10", "No cluster"]);
+    const [corner, ...clusters] = screen.getAllByRole("columnheader").map((c) => c.textContent);
+    expect(corner).toBe("Cluster");
+    expect(clusters).toEqual(["c0", "c1", "c2", "c10", "No cluster"]);
+    const values = (label: RegExp) =>
+      Array.from(screen.getByRole("rowheader", { name: label }).parentElement!.querySelectorAll("td")).map((td) => td.textContent);
+    expect(values(/^Cells$/)).toEqual(["10", "11", "20", "30", "4"]);
+    expect(values(/^% expressing$/)).toEqual(["10.0%", "11.0%", "20.0%", "30.0%", "0.0%"]);
+    expect(values(/^Mean/)).toEqual(["0.010", "0.011", "0.020", "0.030", "0.000"]);
+    expect(screen.getByText("4 clusters")).toBeTruthy(); // cells in no cluster are not a cluster
   });
 
   it("gives a dataset without the gene one line with its name, and no table", async () => {
