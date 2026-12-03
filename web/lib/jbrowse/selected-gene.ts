@@ -35,6 +35,11 @@ export function selectedGene(session: SelectionSession | null, bloomBuilds: Reco
   return { assembly: genomes[0], gene: gene.trim() };
 }
 
-/** How far to scroll so the gene panel, `top` pixels below the screen's top, starts no lower than
- * halfway down the screen; 0 when it already does. */
-export const panelScroll = (top: number, screenHeight: number) => Math.max(0, Math.round(top - screenHeight / 2));
+/** How much of the gene panel may be scrolled past before a click brings it back, in pixels. */
+const PANEL_HIDDEN_PX = 64;
+/** The room left above the panel when it is brought back, in pixels. */
+const PANEL_MARGIN_PX = 16;
+
+/** How far to scroll so the gene panel, `top` pixels below the screen's top, is back in view:
+ * up to just above it once more than a little of it is scrolled past, else 0. */
+export const panelScroll = (top: number) => (top < -PANEL_HIDDEN_PX ? Math.round(top) - PANEL_MARGIN_PX : 0);

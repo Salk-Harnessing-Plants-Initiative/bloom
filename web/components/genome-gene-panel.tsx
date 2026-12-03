@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import type { ClusterRow } from "@/components/expression-lib/cluster-expression";
+import { genomeLabel } from "@/lib/jbrowse/bloom-genomes";
 import { addDataset, chooseDatasets, readVersionDatasets, type BrowserDataset } from "@/lib/jbrowse/browser-datasets";
 import { genesPageLink, readCandidate, type Candidate } from "@/lib/jbrowse/gene-candidate";
 import {
@@ -79,21 +80,22 @@ export function GenomeGenePanel({
   const candidate = useRead(geneKey, () => readCandidate(supabase, selected!.gene));
 
   if (!selected) {
-    return <p className="px-4 text-sm text-stone-500">Click a gene in a Bloom genome to see Bloom&apos;s information on it.</p>;
+    return <Placeholder>Click a gene in a Bloom genome to see Bloom&apos;s information on it.</Placeholder>;
   }
   if (gene?.state === "done" && gene.value === null) return null; // a feature of another track
-  if (gene?.state === "failed") return <p className="px-4 text-sm text-red-700">{gene.message}</p>;
-  if (gene?.state !== "done" || !gene.value) return <p className="px-4 text-sm text-stone-500">Looking up {selected.gene}…</p>;
+  if (gene?.state === "failed") return <p className="text-sm text-red-700">{gene.message}</p>;
+  if (gene?.state !== "done" || !gene.value) return <Placeholder>Looking up {selected.gene}…</Placeholder>;
 
   return (
     <section
       aria-label={`Bloom's information on ${gene.value.id}`}
-      className="mx-4 mb-4 space-y-3 rounded border border-stone-200 bg-white p-3 text-sm"
+      className="space-y-2 rounded border border-stone-200 bg-white p-3 text-sm"
     >
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <h2 className="font-semibold text-stone-800">
           {gene.value.id}
           {gene.value.name && gene.value.name !== gene.value.id ? ` (${gene.value.name})` : ""}
+          <span className="font-normal text-stone-500"> · {genomeLabel(selected.assembly)}</span>
         </h2>
         <CandidateStatus candidate={candidate} />
         <Link href={orthobrowserLink(gene.value.id)} className={LINK}>
@@ -113,6 +115,15 @@ export function GenomeGenePanel({
         />
       )}
     </section>
+  );
+}
+
+/** The panel's frame while no gene is shown, so the browser below keeps its place. */
+function Placeholder({ children }: { children: ReactNode }) {
+  return (
+    <p className="flex min-h-[9rem] items-center justify-center rounded border border-dashed border-stone-300 p-3 text-sm text-stone-500">
+      {children}
+    </p>
   );
 }
 
@@ -152,6 +163,8 @@ function Datasets({
   const others = available.filter((d) => !shownIds.includes(d.id));
   const [picked, setPicked] = useState<number | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
+  // The dataset just added, brought into view once its table is in.
+  const [added, setAdded] = useState<number | null>(null);
   const pick = others.find((d) => d.id === picked) ?? others[0];
 
   if (available.length === 0) return <p className="text-stone-600">No single-cell dataset records this genome version.</p>;
@@ -187,7 +200,10 @@ function Datasets({
             onClick={() => {
               const next = addDataset(shownIds, pick!.id);
               setRefused(next.refused);
-              if (!next.refused) onDatasetsChange(next.ids);
+              if (!next.refused) {
+                setAdded(pick!.id);
+                onDatasetsChange(next.ids);
+              }
             }}
           >
             Add
@@ -195,13 +211,14 @@ function Datasets({
           {refused && <span className="text-red-700">{refused}</span>}
         </div>
       )}
-      <div className="flex flex-wrap gap-4">
+      <div className="space-y-2">
         {chosen.map((dataset) => (
           <DatasetTable
             key={`${dataset.id}\n${gene.id}\n${versionId}`}
             dataset={dataset}
             gene={gene}
             read={read}
+            reveal={dataset.id === added}
             onRemove={
               chosen.length > 1 ? () => (setRefused(null), onDatasetsChange(shownIds.filter((id) => id !== dataset.id))) : undefined
             }
@@ -217,20 +234,35 @@ function DatasetTable({
   gene,
   read,
   onRemove,
+  reveal = false,
 }: {
   dataset: BrowserDataset;
   gene: BrowserGene;
   read: (dataset: BrowserDataset) => Promise<DatasetExpression>;
   onRemove?: () => void;
+  /** Scrolls this dataset into view once read: it was just added, maybe below the panel's fold. */
+  reveal?: boolean;
 }) {
   const result = useRead(`${dataset.id}\n${gene.id}`, () => read(dataset));
   const expression = result?.state === "done" ? result.value : null;
+  const box = useRef<HTMLDivElement>(null);
+  const readState = result?.state ?? "loading";
+  useEffect(() => {
+    if (reveal && readState !== "loading") box.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+  }, [reveal, readState]);
   const title = <h3 className="font-medium text-stone-800">{dataset.name}</h3>;
   const remove = onRemove && (
     <button type="button" className="ml-auto text-stone-500 hover:text-stone-800" aria-label={`Stop showing ${dataset.name}`} onClick={onRemove}>
       ×
     </button>
   );
+
+  const rows = expression?.status === "rows" ? clusterOrder(expression.rows) : [];
+  const measures: [string, (row: ClusterRow) => string][] = [
+    ["Cells", (row) => row.cells.toLocaleString()],
+    ["% expressing", (row) => percent(row.share)],
+    [`Mean (all cells${dataset.units ? `, ${dataset.units}` : ""})`, (row) => row.mean.toFixed(3)],
+  ];
 
   // Without a table to show, the dataset takes one line.
   if (expression?.status !== "rows") {
@@ -241,7 +273,7 @@ function DatasetTable({
           ? { text: result.message, failed: true }
           : { text: expression!.message, failed: expression!.status === "error" };
     return (
-      <div className="flex w-full items-baseline gap-2">
+      <div ref={box} className="flex w-full items-baseline gap-2">
         {title}
         <p className={note.failed ? "text-red-700" : "text-stone-500"}>{note.text}</p>
         {remove}
@@ -249,7 +281,7 @@ function DatasetTable({
     );
   }
   return (
-    <div className="min-w-[18rem] rounded border border-stone-200 p-2">
+    <div ref={box} className="min-w-0 rounded border border-stone-200 p-2">
       <div className="mb-1 flex items-center gap-2">
         {title}
         <Link
@@ -260,26 +292,37 @@ function DatasetTable({
         </Link>
         {remove}
       </div>
-      <table className="text-left">
-        <thead className="text-stone-500">
-          <tr>
-            <th className="pr-3 font-normal">Cluster</th>
-            <th className="pr-3 text-right font-normal">Cells</th>
-            <th className="pr-3 text-right font-normal">% expressing</th>
-            <th className="text-right font-normal">Mean (all cells{dataset.units ? `, ${dataset.units}` : ""})</th>
-          </tr>
-        </thead>
-        <tbody>
-          {clusterOrder(expression.rows).map((row) => (
-            <tr key={row.ordinal ?? "none"}>
-              <td className="pr-3">{clusterLabel(row)}</td>
-              <td className="pr-3 text-right tabular-nums">{row.cells.toLocaleString()}</td>
-              <td className="pr-3 text-right tabular-nums">{percent(row.share)}</td>
-              <td className="text-right tabular-nums">{row.mean.toFixed(3)}</td>
+      {/* One column per cluster, so the table stays a few rows tall and scrolls sideways. */}
+      <div className="overflow-x-auto">
+        <table className="text-right tabular-nums">
+          <thead>
+            <tr>
+              <th scope="row" className="sticky left-0 bg-white pr-3 text-left font-normal text-stone-500">
+                Cluster
+              </th>
+              {rows.map((row) => (
+                <th key={row.ordinal ?? "none"} scope="col" className="whitespace-nowrap px-2 font-medium text-stone-700">
+                  {clusterLabel(row)}
+                </th>
+              ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {measures.map(([label, value]) => (
+              <tr key={label}>
+                <th scope="row" className="sticky left-0 whitespace-nowrap bg-white pr-3 text-left font-normal text-stone-500">
+                  {label}
+                </th>
+                {rows.map((row) => (
+                  <td key={row.ordinal ?? "none"} className="px-2">
+                    {value(row)}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

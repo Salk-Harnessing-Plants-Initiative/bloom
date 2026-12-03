@@ -81,6 +81,12 @@ export function parseGenomeVersion(text: string): { genome: string; version: num
   return version <= MAX_VERSION ? { genome: match[1], version } : null;
 }
 
+/** A Bloom genome version as people read it, e.g. "tair10 v1". */
+export function genomeLabel(assembly: string): string {
+  const v = parseGenomeVersion(assembly);
+  return v ? `${v.genome} v${v.version}` : assembly;
+}
+
 /** One genome version's assembly (sequence), gene track and gene-density track for JBrowse. */
 export function bloomGenomeConfig(g: BloomGenome) {
   const name = assemblyName(g.genome, g.version);

@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
-import { parseGenomeVersion } from "@/lib/jbrowse/bloom-genomes";
+import { genomeLabel } from "@/lib/jbrowse/bloom-genomes";
 import { groupByGenome, searchScope } from "@/lib/jbrowse/browser-session";
 import { searchGenes, type GenePlace } from "@/lib/jbrowse/gene-links";
 import { MAX_PICKS } from "@/lib/jbrowse/several-genes";
@@ -24,12 +24,6 @@ interface Props {
   onOpenTogether: (assembly: string, genes: GenePlace[]) => Promise<void>;
 }
 
-/** A Bloom genome version as people read it, e.g. "tair10 v1". */
-const genomeLabel = (assembly: string) => {
-  const v = parseGenomeVersion(assembly);
-  return v ? `${v.genome} v${v.version}` : assembly;
-};
-
 const same = (a: GenePlace, b: GenePlace) => a.assembly === b.assembly && a.gene === b.gene;
 
 /** Finds genes in Bloom's genomes by part of an ID or name: in the genomes open in the browser,
@@ -40,6 +34,16 @@ export function GenomeGeneSearch({ bloomBuilds, openGenomes, onGoTo, onOpenToget
   const [failed, setFailed] = useState(false);
   const [picks, setPicks] = useState<GenePlace[]>([]);
   const [opening, setOpening] = useState(false);
+  // The results drop down over the page; closed by Escape, a click elsewhere, or going to a gene.
+  const [open, setOpen] = useState(true);
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const away = (e: MouseEvent) => {
+      if (root.current && !root.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", away);
+    return () => document.removeEventListener("mousedown", away);
+  }, []);
 
   const picked = picks[0] ?? null;
   const scope = useMemo(
@@ -94,24 +98,29 @@ export function GenomeGeneSearch({ bloomBuilds, openGenomes, onGoTo, onOpenToget
   };
 
   return (
-    <div className="text-sm">
+    <div
+      ref={root}
+      className="relative flex flex-wrap items-center gap-x-3 gap-y-1 text-sm"
+      onKeyDown={(e) => e.key === "Escape" && setOpen(false)}
+    >
       <input
         type="search"
         value={text}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => (setText(e.target.value), setOpen(true))}
+        onFocus={() => setOpen(true)}
         placeholder="Find a gene by ID or name, e.g. AT1G01010"
         aria-label="Find a gene in Bloom's genomes"
         className="w-80 rounded border border-stone-300 px-2 py-1"
       />
       {picked ? (
-        <p className="mt-1 text-stone-500">Picking from {picked.label}; genes are picked from one genome at a time.</p>
+        <span className="text-stone-500">Picking from {picked.label}, one genome at a time.</span>
       ) : (
-        searchedGenomes.length > 0 && <p className="mt-1 text-stone-500">Searching {searchedText}.</p>
+        searchedGenomes.length > 0 && <span className="text-stone-500">Searching {searchedText}.</span>
       )}
       {picks.length > 0 && (
-        <div className="mt-1 flex flex-wrap items-center gap-2">
-          <span className="text-stone-700">
-            {picks.length} picked: {picks.map((p) => p.gene).join(", ")}
+        <span className="flex items-center gap-2">
+          <span className="text-stone-700" title={picks.map((p) => p.gene).join(", ")}>
+            {picks.length} picked
           </span>
           <button
             type="button"
@@ -124,19 +133,23 @@ export function GenomeGeneSearch({ bloomBuilds, openGenomes, onGoTo, onOpenToget
           <button type="button" onClick={() => setPicks([])} className="text-lime-700 hover:underline">
             Clear
           </button>
-        </div>
+        </span>
       )}
-      {full && <p className="mt-1 text-stone-500">At most {MAX_PICKS} genes can be opened together.</p>}
-      {failed && <p className="mt-1 text-red-700">Genes could not be searched.</p>}
-      {matches && !failed && (
-        <div className="mt-1 max-h-72 overflow-y-auto">
+      {full && <span className="text-stone-500">At most {MAX_PICKS} genes can be opened together.</span>}
+      {failed && <span className="text-red-700">Genes could not be searched.</span>}
+      {open && matches && !failed && (
+        <div
+          role="listbox"
+          aria-label="Genes found"
+          className="absolute left-0 top-full z-30 mt-1 max-h-80 w-[40rem] max-w-[calc(100vw-2rem)] overflow-y-auto rounded border border-stone-200 bg-white p-2 shadow-lg"
+        >
           {shown.length === 0 && <p className="text-stone-500">No gene in {searchedText} matches.</p>}
           {groups.map((group) => (
             <div key={group.assembly}>
               <p className="mt-1 font-medium text-stone-700">{group.label}</p>
               <ul>
                 {group.places.map((m) => (
-                  <li key={`${m.assembly} ${m.gene}`} className="flex items-center gap-2">
+                  <li key={`${m.assembly} ${m.gene}`} className="flex items-center gap-2 whitespace-nowrap">
                     <input
                       type="checkbox"
                       checked={isPicked(m)}
@@ -144,10 +157,14 @@ export function GenomeGeneSearch({ bloomBuilds, openGenomes, onGoTo, onOpenToget
                       onChange={() => toggle(m)}
                       aria-label={`Pick ${m.gene} in ${m.label}`}
                     />
-                    <button type="button" onClick={() => onGoTo(m)} className="text-lime-700 hover:underline">
+                    <button
+                      type="button"
+                      onClick={() => (setOpen(false), onGoTo(m))}
+                      className="text-lime-700 hover:underline"
+                    >
                       {m.gene}
                     </button>
-                    <span className="text-stone-500">
+                    <span className="truncate text-stone-500">
                       {m.name && m.name !== m.gene ? `${m.name}, ` : ""}
                       {m.contig}:{m.start.toLocaleString()}..{m.end.toLocaleString()}
                     </span>
