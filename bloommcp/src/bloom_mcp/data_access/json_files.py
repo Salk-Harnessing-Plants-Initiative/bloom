@@ -31,11 +31,14 @@ class JsonTable:
     bytes_column: str
     # Rows whose file may be read.
     ready_status: str = "ready"
+    # The row's genome version, named in the answer.
+    version_column: str | None = None
 
 
 JSON_TABLES: dict[str, JsonTable] = {
     "genome_annotation_builds": JsonTable(
         bucket="genome-references",
+        version_column="version_id",
         path_column="file_path",
         sha_column="file_sha256",
         bytes_column="file_bytes",

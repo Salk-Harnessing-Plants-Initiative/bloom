@@ -117,17 +117,22 @@ class GeneMatch:
     rows: list[dict[str, Any]]
     transcript: str | None = None
 
-    def note(self) -> str | None:
-        """How the answer's gene relates to what was asked, when not by its own id."""
+    def note(self, label: str) -> str | None:
+        """How the answer's gene relates to what was asked, when not by its own id. A
+        transcript is named only as read from its id; the caller checks it exists."""
         if len(self.rows) != 1:
             return None
         gene_id = self.rows[0]["gene_id"]
         if self.transcript is not None:
-            number = _TRANSCRIPT.match(self.transcript)["number"]
-            return f"{self.asked} is transcript {number} of gene {gene_id}."
+            return f"{self.asked} was read as a transcript of gene {gene_id} in {label}"
         if self.asked.lower() != gene_id.lower():
-            return f"{self.asked} is gene {gene_id} (by name)."
+            return f"{self.asked} is gene {gene_id} in {label} (by name)."
         return None
+
+    @property
+    def transcript_number(self) -> str | None:
+        match = _TRANSCRIPT.match(self.transcript) if self.transcript else None
+        return match["number"] if match else None
 
 
 def find_genes(reader: BloomDataReader, build_id: int, name: str) -> GeneMatch:
@@ -146,6 +151,31 @@ def find_genes(reader: BloomDataReader, build_id: int, name: str) -> GeneMatch:
         return GeneMatch(asked=name, rows=[])
     rows = _genes(reader, build_id, Filter("gene_id", "iequals", transcript["gene"]))
     return GeneMatch(asked=name, rows=rows, transcript=name if rows else None)
+
+
+def version_label(reader: BloomDataReader, version_id: int) -> str | None:
+    """`<name>.v<N>` of a genome version, by its id."""
+    versions = reader.select(
+        "genome_reference_versions",
+        ["id", "genome_id", "version"],
+        [Filter("id", "eq", version_id)],
+        [Sort("id")],
+        1,
+        0,
+    )
+    if not versions:
+        return None
+    references = reader.select(
+        "genome_references",
+        ["id", "name"],
+        [Filter("id", "eq", versions[0]["genome_id"])],
+        [Sort("id")],
+        1,
+        0,
+    )
+    if not references:
+        return None
+    return f"{references[0]['name']}.v{versions[0]['version']}"
 
 
 def transcript_gene(name: str) -> str | None:

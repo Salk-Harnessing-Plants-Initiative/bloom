@@ -136,7 +136,8 @@ def test_a_slow_fetch_says_try_again(genome, monkeypatch):
         "_fetch",
         lambda build, reader, folder: __import__("time").sleep(0.5),
     )
-    assert "Ask again in a minute" in _refused(genome_region, {"genome": "tiny"})
+    message = _refused(genome_region, {"genome": "tiny"})
+    assert "preparing tiny.v1's files" in message and "Ask again in a minute" in message
 
 
 # --- gene_sequence ---------------------------------------------------------------------

@@ -70,7 +70,6 @@ class GenomeRegionResult(BaseModel):
 @as_mcp_tool(input_model=GenomeRegionParams, output_model=GenomeRegionResult)
 @logs_call
 @reports_read_errors
-@_genome.reports_genome_errors
 def genome_region(params: GenomeRegionParams) -> GenomeRegionResult:
     """Read a region of a Bloom genome: its DNA sequence and the genes, transcripts, exons
     and CDS overlapping it, from the genome's browser build. Without a contig, lists the
@@ -89,7 +88,9 @@ def genome_region(params: GenomeRegionParams) -> GenomeRegionResult:
             gene_count=opened.build.get("gene_count"),
         )
     contig, start, end = params.contig, params.start or 1, params.end or 1
-    _check_region(lengths, contig, start, end, params.with_sequence)
+    _check_region(
+        opened.version.label, lengths, contig, start, end, params.with_sequence
+    )
     found = genome_files.features(opened.folder, contig, start, end)
     loc = _genome.region_loc(contig, start, end)
     return GenomeRegionResult(
@@ -136,17 +137,23 @@ def _check_params(params: GenomeRegionParams) -> None:
 
 
 def _check_region(
-    lengths: dict[str, int], contig: str, start: int, end: int, with_sequence: bool
+    label: str,
+    lengths: dict[str, int],
+    contig: str,
+    start: int,
+    end: int,
+    with_sequence: bool,
 ) -> None:
     if contig not in lengths:
         names = ", ".join(list(lengths)[:50])
         raise fix_request(
-            f"'{contig}' is not a contig of this genome.",
+            f"'{contig}' is not a contig of {label}.",
             f"Use one of: {names}" + (" …" if len(lengths) > 50 else "") + ".",
         )
     if end > lengths[contig]:
         raise fix_request(
-            f"{contig} is {lengths[contig]:,} bases long; end {end:,} is past it.",
+            f"{contig} of {label} is {lengths[contig]:,} bases long; end {end:,} is "
+            "past it.",
             "Give an end within the contig.",
         )
     span = end - start + 1

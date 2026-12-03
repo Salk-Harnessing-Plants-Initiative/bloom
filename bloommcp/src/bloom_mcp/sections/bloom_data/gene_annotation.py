@@ -16,6 +16,7 @@ from ._common import logs_call, reports_read_errors
 from .read_json import reports_json_errors
 
 MAX_GENES = 50
+PER_GENE = "terms are recorded per gene."
 NOTE = (
     "Terms come from Bloom's annotation builds of this genome version (eggNOG-mapper, TAIR "
     "GO or Mercator4); GO terms include their ancestors. Name the source and build when "
@@ -182,16 +183,16 @@ def _resolve(
     gene = genome_reads.transcript_gene(name)
     if gene is not None and any(f.key(gene) for f in files):
         transcript = GeneMatch(asked=name, rows=[{"gene_id": gene}], transcript=name)
-        return gene, f"{transcript.note()} Terms are recorded per gene."
+        return gene, f"{transcript.note(genes.version.label)}; {PER_GENE}"
     match = genes.find(name)
     if match is None or not match.rows:
         return None, None
     if len(match.rows) > 1:
         ids = ", ".join(r["gene_id"] for r in match.rows)
         return None, f"'{name}' names several genes ({ids}); ask by gene id."
-    note = match.note()
+    note = match.note(genes.version.label)
     if note and match.transcript:
-        note += " Terms are recorded per gene."
+        note += f"; {PER_GENE}"
     return match.rows[0]["gene_id"], note
 
 

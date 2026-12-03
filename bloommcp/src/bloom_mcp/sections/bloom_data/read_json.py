@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 from bloom_mcp.contract import as_mcp_tool
 from bloom_mcp.contract.errors import BloomMCPError
-from bloom_mcp.data_access import json_files
+from bloom_mcp.data_access import genome_reads, json_files
 from bloom_mcp.data_access.file_ports import FileReadError
 from bloom_mcp.data_access.table_ports import Filter, Sort
 from bloom_mcp.tools import _ports
@@ -48,6 +48,9 @@ class ReadJsonParams(BaseModel):
 class ReadJsonResult(BaseModel):
     table: str
     id: int
+    genome: str | None = Field(
+        default=None, description="The genome version the file belongs to."
+    )
     key: list[str]
     value: Any = None
     described: dict[str, Any] | None = None
@@ -93,9 +96,12 @@ def read_json(params: ReadJsonParams) -> ReadJsonResult:
             f"read_json reads files from {_TABLES}, not '{params.table}'.",
             "Read that table's rows with query_table instead.",
         )
+    columns = ["id", source.path_column, source.sha_column, source.bytes_column]
+    if source.version_column:
+        columns.append(source.version_column)
     rows = _ports.table_reader().select(
         params.table,
-        ["id", source.path_column, source.sha_column, source.bytes_column],
+        columns,
         [Filter("id", "eq", params.id), Filter("status", "eq", source.ready_status)],
         [Sort("id")],
         1,
@@ -115,6 +121,10 @@ def read_json(params: ReadJsonParams) -> ReadJsonResult:
             "Ask with a shorter key and list_keys to see what's there.",
         ) from None
     result = ReadJsonResult(table=params.table, id=params.id, key=params.key)
+    if source.version_column:
+        result.genome = genome_reads.version_label(
+            _ports.table_reader(), rows[0][source.version_column]
+        )
     if params.list_keys:
         try:
             result.keys, result.next_cursor = json_files.page_of_keys(

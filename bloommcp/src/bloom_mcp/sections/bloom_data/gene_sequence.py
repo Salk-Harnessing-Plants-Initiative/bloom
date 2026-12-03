@@ -80,7 +80,6 @@ class GeneSequenceResult(BaseModel):
 @as_mcp_tool(input_model=GeneSequenceParams, output_model=GeneSequenceResult)
 @logs_call
 @reports_read_errors
-@_genome.reports_genome_errors
 def gene_sequence(params: GeneSequenceParams) -> GeneSequenceResult:
     """One gene's sequence from a Bloom genome: genomic (the gene's span), cds or protein
     (each transcript's, translated with the standard code, with any problem named), or
@@ -110,13 +109,28 @@ def gene_sequence(params: GeneSequenceParams) -> GeneSequenceResult:
             "The gene's parts disagree on strand, so only its genomic span is given."
         )
         result.kind = "genomic"
-    if note := match.note():
-        if match.transcript and result.kind in ("cds", "protein"):
-            result.notes.append(f"{note} Only that transcript is shown.")
-        elif match.transcript:
-            result.notes.append(f"{note} This is the gene's {result.kind} sequence.")
-        else:
-            result.notes.append(note)
+    label = opened.version.label
+    if match.transcript is not None:
+        known = _transcript_ids(opened, row)
+        if match.transcript.lower() not in {t.lower() for t in known}:
+            result.transcript = None
+            listed = ", ".join(known[:MAX_TRANSCRIPTS]) or "none"
+            result.notes.append(
+                f"{row['gene_id']} has no transcript {match.asked} in {label}; its "
+                f"transcripts are {listed}."
+            )
+            return result
+        which = (
+            "Only that transcript is shown."
+            if result.kind in ("cds", "protein")
+            else f"This is the gene's {result.kind} sequence."
+        )
+        result.notes.append(
+            f"{match.asked} is transcript {match.transcript_number} of gene "
+            f"{row['gene_id']} in {label}. {which}"
+        )
+    elif note := match.note(label):
+        result.notes.append(note)
     if result.kind == "genomic":
         _genomic(opened, row, result)
     elif result.kind == "promoter":
@@ -137,13 +151,21 @@ def _gene(row: dict[str, Any]) -> GeneOut:
     )
 
 
+def _transcript_ids(opened: _genome.Opened, row: dict[str, Any]) -> list[str]:
+    parts = genome_files.features(
+        opened.folder, row["contig"], row["gene_start"], row["gene_end"]
+    )
+    return [t.id for t in genome_files.transcripts(parts, row["gene_id"])]
+
+
 def _genomic(
     opened: _genome.Opened, row: dict[str, Any], out: GeneSequenceResult
 ) -> None:
     span = row["gene_end"] - row["gene_start"] + 1
     if span > MAX_GENOMIC_BASES:
         raise fix_request(
-            f"The gene spans {span:,} bases; at most {MAX_GENOMIC_BASES:,} are returned.",
+            f"{row['gene_id']} in {opened.version.label} spans {span:,} bases; at most "
+            f"{MAX_GENOMIC_BASES:,} are returned.",
             "Read parts of it with genome_region.",
         )
     bases = genome_files.sequence(
@@ -162,7 +184,10 @@ def _coding(
     if out.transcript is not None:
         transcripts = [t for t in transcripts if t.id.lower() == out.transcript.lower()]
     if not transcripts:
-        out.notes.append("No CDS lines for this in the genome's annotation.")
+        named = out.transcript or row["gene_id"]
+        out.notes.append(
+            f"{named} has no CDS lines in {opened.version.label}'s annotation."
+        )
         return
     if len(transcripts) > MAX_TRANSCRIPTS:
         out.notes.append(

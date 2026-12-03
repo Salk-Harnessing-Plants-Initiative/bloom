@@ -32,7 +32,10 @@ def test_a_transcript_id_gives_its_gene_and_only_that_transcript(genome):
     assert [(s.id, s.sequence) for s in result.sequences] == [
         (f"{HELIXER}.t2", H1_T2_PROTEIN)
     ]
-    assert f"{HELIXER}.t2 is transcript 2 of gene {HELIXER}" in result.notes[0]
+    assert result.notes[0] == (
+        f"{HELIXER}.t2 is transcript 2 of gene {HELIXER} in tiny.v1. Only that "
+        "transcript is shown."
+    )
 
 
 def test_a_transcript_id_for_the_gene_span_says_it_is_the_gene_s(genome):
@@ -56,14 +59,17 @@ def test_annotation_of_a_transcript_names_its_gene(genome):
     [entry] = result.annotations
     assert entry.asked == f"{HELIXER}.t1" and entry.gene == HELIXER
     assert entry.terms_by_kind["MF"][0].name == "kinase activity"
-    assert "transcript 1 of gene" in result.notes[0] and "per gene" in result.notes[0]
+    assert result.notes[0] == (
+        f"{HELIXER}.t1 was read as a transcript of gene {HELIXER} in tiny.v1; terms "
+        "are recorded per gene."
+    )
 
 
 def test_annotation_by_gene_name_finds_the_gene(genome):
     result = gene_annotation({"genome": "tiny", "genes": ["myb41"]})
     [entry] = result.annotations
     assert entry.asked == "myb41" and entry.gene == "G1"
-    assert "myb41 is gene G1" in result.notes[0]
+    assert result.notes[0] == "myb41 is gene G1 in tiny.v1 (by name)."
 
 
 def test_annotation_splits_genes_without_terms_from_genes_not_in_the_genome(genome):
@@ -115,3 +121,18 @@ def test_a_trans_spliced_transcript_is_not_joined(genome):
     result = gene_sequence({"genome": "tiny", "gene": "T1"})
     assert result.sequences == []
     assert "T1.1" in result.notes[0] and "strand" in result.notes[0]
+
+
+def test_a_transcript_the_gene_does_not_have_is_named_not_invented(genome):
+    for kind in ("protein", "genomic"):
+        result = gene_sequence({"genome": "tiny", "gene": "G1.7", "kind": kind})
+        assert result.sequences == [] and result.transcript is None
+        assert result.notes == [
+            "G1 has no transcript G1.7 in tiny.v1; its transcripts are G1.1."
+        ]
+
+
+def test_annotation_does_not_claim_a_transcript_exists(genome):
+    result = gene_annotation({"genome": "tiny", "genes": ["G1.7"]})
+    assert [a.gene for a in result.annotations] == ["G1"]
+    assert "G1.7 was read as a transcript of gene G1 in tiny.v1" in result.notes[0]

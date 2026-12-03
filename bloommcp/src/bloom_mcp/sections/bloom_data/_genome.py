@@ -1,19 +1,18 @@
-"""What the genome tools share: the version and build read, errors Claude can act on, links."""
+"""What the genome tools share: the version and build read, with fetch errors Claude can act
+on, and browser links."""
 
 from __future__ import annotations
 
-import functools
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, TypeVar
+from typing import Any
 from urllib.parse import quote
 
 from pydantic import BaseModel
 
 from bloom_mcp.contract.errors import BloomMCPError
 from bloom_mcp.data_access import genome_cache, genome_reads
-from bloom_mcp.data_access.file_ports import FileReadError
 from bloom_mcp.data_access.genome_reads import GenomeNotFound, Version
 from bloom_mcp.tools import _ports
 
@@ -24,7 +23,6 @@ GENOME_HELP = (
     "A genome version as <name>.v<N> (e.g. athaliana.col-0.hpiv02.v1), or <name> for its "
     "newest ready version; genome_references lists the names."
 )
-_R = TypeVar("_R")
 
 
 class Source(BaseModel):
@@ -68,35 +66,20 @@ def open_build(genome: str) -> Opened:
             "read by region.",
             remedy="Tell the user; the Bloom team can build it with bloomctl genome index.",
         )
-    folder = genome_cache.ready_dir(build, _ports.file_reader())
+    try:
+        folder = genome_cache.ready_dir(build, _ports.file_reader())
+    except genome_cache.GenomePreparing:
+        raise BloomMCPError(
+            code="tool_error",
+            message=f"Bloom is preparing {version.label}'s files for reading (first "
+            "use).",
+            remedy="Ask again in a minute.",
+        ) from None
+    except genome_cache.GenomeFileProblem as exc:
+        raise BloomMCPError(
+            code="tool_error", message=f"{version.label}: {exc}", remedy=exc.remedy
+        ) from None
     return Opened(version=version, build=build, folder=folder)
-
-
-def reports_genome_errors(func: Callable[..., _R]) -> Callable[..., _R]:
-    """Turn a cache or file failure into a plain message; goes under @as_mcp_tool."""
-
-    @functools.wraps(func)
-    def wrapper(*args: Any, **kwargs: Any) -> _R:
-        try:
-            return func(*args, **kwargs)
-        except genome_cache.GenomePreparing:
-            raise BloomMCPError(
-                code="tool_error",
-                message="Bloom is preparing this genome's files for reading (first use).",
-                remedy="Ask again in a minute.",
-            ) from None
-        except genome_cache.GenomeFileProblem as exc:
-            raise BloomMCPError(
-                code="tool_error", message=str(exc), remedy=exc.remedy
-            ) from None
-        except FileReadError:
-            raise BloomMCPError(
-                code="tool_error",
-                message="A genome file couldn't be read.",
-                remedy=genome_cache.RETRY_LATER,
-            ) from None
-
-    return wrapper
 
 
 def browser_link(version: Version, loc: str) -> str | None:

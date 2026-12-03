@@ -141,3 +141,29 @@ def test_an_incomplete_file_record_is_for_the_bloom_team(genome):
 def test_an_unknown_genome_points_to_the_genome_tables(genome):
     message = refused(gene_sequence, {"genome": "nope", "gene": "G1"})
     assert "no genome named 'nope'" in message and "genome_references" in message
+
+
+# --- the genome version in every answer --------------------------------------------------
+
+
+def test_read_json_names_the_genome_version(genome):
+    result = read_json({"table": "genome_annotation_builds", "id": 21, "key": []})
+    assert result.genome == "tiny.v1"
+
+
+def test_genome_errors_name_the_version(genome, monkeypatch):
+    region = {"genome": "tiny", "contig": "chrX", "start": 1, "end": 5}
+    assert "'chrX' is not a contig of tiny.v1" in refused(genome_region, region)
+    region = {"genome": "tiny", "contig": "chr1", "start": 1, "end": 301}
+    assert "chr1 of tiny.v1 is 300 bases long" in refused(genome_region, region)
+    monkeypatch.setattr(sequence_module, "MAX_GENOMIC_BASES", 10)
+    gene = {"genome": "tiny", "gene": "G1", "kind": "genomic"}
+    assert "G1 in tiny.v1 spans 90 bases" in refused(gene_sequence, gene)
+
+
+def test_a_fetch_problem_names_the_version(genome):
+    _, storage = genome
+    del storage.files[("genome-references", f"{FOLDER}/genome.fa.gz.gzi")]
+    assert "tiny.v1: The genome's files couldn't be fetched" in refused(
+        genome_region, {"genome": "tiny"}
+    )
