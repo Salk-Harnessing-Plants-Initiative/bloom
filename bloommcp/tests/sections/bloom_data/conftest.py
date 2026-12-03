@@ -6,7 +6,10 @@ import copy
 import random
 
 import pytest
+from genome_tools_data import build_files, stored, tables
 
+from bloom_mcp.data_access import json_files
+from bloom_mcp.data_access.fake_file_reader import FakeFileReader
 from bloom_mcp.data_access.fake_table_reader import FakeTableReader
 from bloom_mcp.tools import _ports
 
@@ -102,4 +105,23 @@ def expression_db(monkeypatch):
     previous = (_ports.table_reader(), _ports.file_reader())
     _ports.configure(table_reader=fake, file_reader=files)
     yield fake, files
+    _ports.configure(table_reader=previous[0], file_reader=previous[1])
+
+
+@pytest.fixture(scope="module")
+def genome_files_built(tmp_path_factory):
+    """The tiny genome's five browser files, by file name."""
+    return build_files(tmp_path_factory.mktemp("tiny"))
+
+
+@pytest.fixture
+def genome(genome_files_built, tmp_path, monkeypatch):
+    """The tiny genome's rows and files behind the ports, with an empty cache."""
+    monkeypatch.setenv("BLOOMMCP_GENOME_CACHE", str(tmp_path / "cache"))
+    json_files._loaded.clear()
+    db = FakeTableReader(copy.deepcopy(tables(genome_files_built)))
+    storage = FakeFileReader(stored(genome_files_built))
+    previous = (_ports.table_reader(), _ports.file_reader())
+    _ports.configure(table_reader=db, file_reader=storage)
+    yield db, storage
     _ports.configure(table_reader=previous[0], file_reader=previous[1])

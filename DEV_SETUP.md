@@ -137,7 +137,7 @@ Nothing to do — MinIO is provisioned automatically:
 
 ## bloommcp Data Directories
 
-Nothing to do — `bloommcp/data/{TRAITS_DIR,PLOTS_DIR,ANALYSIS_OUTPUT}` are
+Nothing to do — `bloommcp/data/{TRAITS_DIR,PLOTS_DIR,ANALYSIS_OUTPUT,GENOME_CACHE}` are
 provisioned automatically by `make dev-up`'s `ensure-bloommcp-data-dirs`
 preflight, before `docker compose up` runs — no manual `mkdir`/`chmod` needed.
 See the writability note in `openspec/project.md` for why this exists (the same

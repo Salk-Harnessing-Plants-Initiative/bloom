@@ -30,7 +30,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = REPO_ROOT / "scripts" / "ensure_bloommcp_data_dirs.sh"
 SH = shutil.which("sh")
-DIR_NAMES = ("TRAITS_DIR", "PLOTS_DIR", "ANALYSIS_OUTPUT")
+DIR_NAMES = ("TRAITS_DIR", "PLOTS_DIR", "ANALYSIS_OUTPUT", "GENOME_CACHE")
 
 pytestmark = pytest.mark.skipif(
     SH is None, reason="POSIX sh not available (run in WSL on Windows)"

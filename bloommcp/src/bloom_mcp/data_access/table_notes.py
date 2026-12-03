@@ -122,6 +122,16 @@ TABLE_NOTES: dict[str, str] = {
     "scrna_de_genes": (
         "Read through scrna_de: keep genes whose de_id is a current comparison there."
     ),
+    "genome_browser_genes": (
+        "Gene positions are 1-based, both ends included. Only ready builds' genes show; a "
+        "genome version has at most one, found in genome_browser_builds by version_id. For "
+        "sequence use genome_region and gene_sequence; for GO/KEGG terms, gene_annotation."
+    ),
+    "genome_annotation_builds": (
+        "Each row is one annotation file of a genome version. For genes' terms with names "
+        "use gene_annotation; to read the file itself, read_json with this table and the "
+        "row's id."
+    ),
     "cyl_trait_by_experiment_wave": (
         "Averages every pipeline run's values, not only the latest, so it doesn't match "
         "the website's figures. " + _OLDER_DELETIONS_SHOW + " " + _TRAITS_ELSEWHERE
