@@ -22,6 +22,7 @@ from . import (
     gene_cells,
     gene_expression,
     gene_lookup,
+    gene_orthologs,
     gene_sequence,
     genome_region,
     list_functions,
@@ -52,6 +53,7 @@ register(
     genome_region.genome_region,
     gene_sequence.gene_sequence,
     gene_annotation.gene_annotation,
+    gene_orthologs.gene_orthologs,
     read_json.read_json,
     annotations=READ_ONLY,
 )

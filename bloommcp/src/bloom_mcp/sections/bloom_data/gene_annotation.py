@@ -11,7 +11,7 @@ from bloom_mcp.data_access import genome_reads, json_files
 from bloom_mcp.data_access.genome_reads import GeneMatch, Version
 from bloom_mcp.tools import _ports
 
-from . import _genome
+from . import _genome, _orthologs
 from ._common import logs_call, reports_read_errors
 from .read_json import reports_json_errors
 
@@ -72,6 +72,9 @@ class GeneAnnotationResult(BaseModel):
         "of another genome.",
     )
     notes: list[str] = []
+    orthologs: dict[str, _orthologs.OrthologsOut] = Field(
+        default={}, description="Each gene's orthogroup and its genes by species."
+    )
     note: str = NOTE
 
 
@@ -111,12 +114,14 @@ def gene_annotation(params: GeneAnnotationParams) -> GeneAnnotationResult:
         for build in builds
     ]
     genes = _GeneList(version)
+    resolved: list[str] = []
     for name in asked:
         gene, note = _resolve(name, files, genes)
         if note:
             result.notes.append(note)
         if gene is None:
             continue
+        resolved.append(next((f.key(gene) for f in files if f.key(gene)), gene))
         entries = [(f, f.entry(gene)) for f in files]
         found = [(f, entry) for f, entry in entries if entry is not None]
         if not found:
@@ -124,6 +129,8 @@ def gene_annotation(params: GeneAnnotationParams) -> GeneAnnotationResult:
         for f, entry in found:
             result.annotations.append(_terms(name, gene, f, entry))
     result.not_in_genome = [n for n in asked if n in genes.missing]
+    if resolved:
+        result.orthologs = _orthologs.ortholog_lines(resolved)
     if genes.unchecked:
         result.no_terms += genes.unchecked
         result.notes.append(

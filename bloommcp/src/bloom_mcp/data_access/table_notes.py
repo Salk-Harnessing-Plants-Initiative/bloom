@@ -127,6 +127,10 @@ TABLE_NOTES: dict[str, str] = {
         "genome version has at most one, found in genome_browser_builds by version_id. For "
         "sequence use genome_region and gene_sequence; for GO/KEGG terms, gene_annotation."
     ),
+    "genes": (
+        "ortho_group is the gene's orthogroup: genes sharing it are its orthologs. To place "
+        "them in Bloom's genomes and compare their proteins, use gene_orthologs."
+    ),
     "genome_annotation_builds": (
         "Each row is one annotation file of a genome version. For genes' terms with names "
         "use gene_annotation; to read the file itself, read_json with this table and the "

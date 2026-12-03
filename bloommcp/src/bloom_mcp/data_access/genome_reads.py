@@ -96,6 +96,52 @@ def find_version(reader: BloomDataReader, genome: str) -> Version:
     return Version(id=row["id"], name=references[0]["name"], version=row["version"])
 
 
+def ready_builds(
+    reader: BloomDataReader, version_ids: list[int] | None = None
+) -> list[tuple[Version, dict[str, Any]]]:
+    """Each ready genome version's ready browser build (the newest), by version label;
+    only `version_ids`' when given."""
+    filters = [Filter("status", "eq", "ready")]
+    if version_ids is not None:
+        filters.append(Filter("version_id", "in", list(version_ids)))
+    builds = reader.select(
+        "genome_browser_builds", _BUILD_COLUMNS, filters, [Sort("id")], 500, 0
+    )
+    newest: dict[int, dict[str, Any]] = {}
+    for build in builds:
+        held = newest.get(build["version_id"])
+        if held is None or build["build"] > held["build"]:
+            newest[build["version_id"]] = build
+    if not newest:
+        return []
+    versions = reader.select(
+        "genome_reference_versions",
+        ["id", "genome_id", "version"],
+        [Filter("id", "in", list(newest)), Filter("status", "eq", "ready")],
+        [Sort("id")],
+        500,
+        0,
+    )
+    references = reader.select(
+        "genome_references",
+        ["id", "name"],
+        [Filter("id", "in", sorted({v["genome_id"] for v in versions}))],
+        [Sort("id")],
+        500,
+        0,
+    )
+    names = {r["id"]: r["name"] for r in references}
+    found = [
+        (
+            Version(id=v["id"], name=names[v["genome_id"]], version=v["version"]),
+            newest[v["id"]],
+        )
+        for v in versions
+        if v["genome_id"] in names
+    ]
+    return sorted(found, key=lambda pair: pair[0].label)
+
+
 def browser_build(reader: BloomDataReader, version: Version) -> dict[str, Any] | None:
     """The version's ready browser build (at most one is live), else None."""
     rows = reader.select(

@@ -73,6 +73,7 @@ dependencies = [
     # (fixed in 4.4.1), disclosed 2026-08-06. Open floor per repo convention.
     "h2>=4.4.1",
     "pysam>=0.24.1,<0.25",
+    "biopython>=1.85,<2",
 ]
 
 [project.urls]

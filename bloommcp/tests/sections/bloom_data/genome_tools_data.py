@@ -136,14 +136,14 @@ ANNOTATION = {
 }
 
 
-def build_files(work: Path) -> dict[str, bytes]:
+def build_files(work: Path, gff3: list[tuple] = GFF3) -> dict[str, bytes]:
     """The five browser files, by file name."""
     fasta = work / "genome.fa"
     fasta.write_text(f">chr1\n{CHR1}\n>chr2\n{CHR2}\n>chr3\n{CHR3}\n")
     pysam.tabix_compress(str(fasta), str(work / "genome.fa.gz"), force=True)
     pysam.faidx(str(work / "genome.fa.gz"))
     gff = work / "genes.gff3"
-    lines = ["##gff-version 3"] + [_gff3_line(*row) for row in GFF3]
+    lines = ["##gff-version 3"] + [_gff3_line(*row) for row in gff3]
     gff.write_text("\n".join(lines) + "\n")
     pysam.tabix_index(str(gff), preset="gff", force=True)
     names = ["genome.fa.gz", "genome.fa.gz.fai", "genome.fa.gz.gzi"]
@@ -165,7 +165,7 @@ ROLE_NAMES = {
 }
 
 
-def _record(data: bytes) -> dict:
+def record(data: bytes) -> dict:
     return {"sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data)}
 
 
@@ -176,6 +176,10 @@ def annotation_bytes() -> bytes:
 def tables(files: dict[str, bytes]) -> dict[str, list[dict]]:
     annotation = annotation_bytes()
     return {
+        # Orthologs (genes, assemblies, species) are added by gene_orthologs_data.
+        "genes": [],
+        "assemblies": [],
+        "species": [],
         "genome_references": [{"id": 3, "name": "tiny"}],
         "genome_reference_versions": [
             {"id": VERSION_ID, "genome_id": 3, "version": 1, "status": "ready"},
@@ -188,7 +192,7 @@ def tables(files: dict[str, bytes]) -> dict[str, list[dict]]:
                 "build": 1,
                 "status": "ready",
                 "folder": FOLDER,
-                "files": {r: _record(files[n]) for r, n in ROLE_NAMES.items()},
+                "files": {r: record(files[n]) for r, n in ROLE_NAMES.items()},
                 "gene_count": 8,
             }
         ],

@@ -10,6 +10,12 @@ and this project uses [PEP 440](https://peps.python.org/pep-0440/) versioning
 
 ### Added
 
+- `bloom_data_gene_orthologs`: a gene's orthologs (its orthogroup in `genes`) placed in each
+  Bloom genome with a browser build, with position, browser link, and protein identity and
+  coverage against the query (Biopython global alignment, BLOSUM62); orthologs in no Bloom
+  genome are listed by species. `gene_sequence` and `gene_annotation` answers name each
+  gene's orthogroup and its genes by species.
+
 - `query_table` reads `genome_browser_builds` and `genome_browser_genes` (each ready genome
   build's gene positions), paged by build and gene, searchable by gene id or name.
 

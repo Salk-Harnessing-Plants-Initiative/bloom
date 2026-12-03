@@ -38,6 +38,9 @@ Installable `uv` package under `src/bloom_mcp/`:
   `BLOOMMCP_GENOME_CACHE`) and its annotation builds (GO, KEGG, MapMan); `read_json` reads
   a value or a page of keys from a JSON result file named by its table row
   (`_genome.py`, `data_access/genome_cache.py`, `genome_files.py`, `json_files.py`).
+  `gene_orthologs` places a gene's orthogroup members in Bloom's genomes and compares their
+  proteins with the query's (`data_access/genome_orthologs.py`); gene answers name the
+  orthogroup (`_orthologs.py`).
 - `bloom_mcp.tools` — shared helpers only (`_ports`, `_qc_shared`, `_consumer_utils`),
   not tools themselves
 - `bloom_mcp.manifest` — versioned, append-only analysis-artifact manifest/bookkeeping
