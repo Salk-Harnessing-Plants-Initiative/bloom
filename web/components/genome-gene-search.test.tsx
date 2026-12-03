@@ -138,6 +138,19 @@ describe("GenomeGeneSearch", () => {
     expect(matches()).toBeNull();
   });
 
+  it("keeps Escape working after a click inside the matches where the browser focuses no checkbox, as Safari", async () => {
+    renderSearch();
+    type("AT1G0101");
+    const list = await screen.findByRole("group", { name: "Genes found" });
+    // Safari focuses the nearest focusable ancestor of a clicked checkbox: the list, not the page.
+    expect(list.tabIndex).toBe(-1);
+    list.focus();
+    expect(document.activeElement).toBe(list);
+    fireEvent.keyDown(list, { key: "Escape" });
+    expect(screen.queryByRole("group", { name: "Genes found" })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("searchbox"));
+  });
+
   it("closes the matches on a mousedown that the page under it stops, as JBrowse's ruler does", async () => {
     const ruler = document.createElement("div");
     ruler.addEventListener("mousedown", (e) => e.stopPropagation());

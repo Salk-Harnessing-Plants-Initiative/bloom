@@ -161,7 +161,10 @@ export function GenomeGeneSearch({ bloomBuilds, openGenomes, onGoTo, onOpenToget
         <div
           role="group"
           aria-label="Genes found"
-          className="absolute left-0 top-full z-30 mt-1 max-h-80 w-[40rem] max-w-[calc(100vw-2rem)] overflow-y-auto rounded border border-stone-200 bg-white p-2 shadow-lg"
+          // Focusable (not by Tab) so Safari, which doesn't focus a clicked checkbox or button, puts
+          // focus here instead of on the page, and Escape still reaches the search.
+          tabIndex={-1}
+          className="absolute left-0 top-full z-30 mt-1 max-h-80 w-[40rem] max-w-[calc(100vw-2rem)] overflow-y-auto rounded border border-stone-200 bg-white p-2 shadow-lg outline-none"
         >
           {shown.length === 0 && <p className="text-stone-500">No gene in {searchedText} matches.</p>}
           {groups.map((group) => (
