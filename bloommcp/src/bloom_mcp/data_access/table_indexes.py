@@ -47,6 +47,8 @@ SORTABLE_COLUMNS: dict[str, frozenset[str]] = {
         "gene_progress_notes": "primary_key",
         "genes": "gene_id short_id",
         "genome_annotation_builds": "file_path id version_id",
+        "genome_browser_builds": "folder id version_id",
+        "genome_browser_genes": "browser_build_id gene_id",
         "genome_reference_versions": "genome_id id",
         "genome_references": "id name",
         "gravi_experiments": "id species_id",
@@ -100,6 +102,7 @@ LARGE_TABLES = frozenset(
         "cyl_images",
         "cyl_scans",
         "genes",
+        "genome_browser_genes",
         "scrna_cells",
         "scrna_counts",
         "scrna_de_genes",
@@ -121,6 +124,7 @@ LARGE_TABLES = frozenset(
 # Large-table columns with a trigram index, so `contains` doesn't scan the table.
 CONTAINS_COLUMNS: dict[str, frozenset[str]] = {
     "genes": frozenset({"gene_id", "standard_name", "symbol"}),
+    "genome_browser_genes": frozenset({"gene_id", "gene_name"}),
     "scrna_genes": frozenset({"gene_name"}),
 }
 

@@ -10,6 +10,9 @@ and this project uses [PEP 440](https://peps.python.org/pep-0440/) versioning
 
 ### Added
 
+- `query_table` reads `genome_browser_builds` and `genome_browser_genes` (each ready genome
+  build's gene positions), paged by build and gene, searchable by gene id or name.
+
 - `bloom_data_scrna_gene_cells`: one gene's expressing cells in an scRNA dataset, highest value
   first, with each cell's cell type, genotype, replicate and UMAP position, in pages.
 
