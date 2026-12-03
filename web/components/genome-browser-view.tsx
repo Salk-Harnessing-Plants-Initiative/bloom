@@ -131,9 +131,12 @@ export function GenomeBrowserView({ loaded, picks }: { loaded: LoadedBrowserConf
   const hasBloom = loaded.bloomGenomes.length > 0;
   return (
     <>
-      {/* Search on the left and the clicked gene on the right, side by side above the browser. */}
-      <div className={`grid gap-4 px-4 ${hasBloom ? "lg:grid-cols-2" : ""}`}>
-        <div className="min-w-0 space-y-2">
+      {/* Search on the left and the clicked gene on the right above the browser, on wide screens
+          in a row of fixed height so neither moves the browser as it fills in; stacked below xl. */}
+      <div
+        className={`grid gap-4 px-4 ${hasBloom ? "xl:h-[22rem] xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] xl:grid-rows-[minmax(0,1fr)]" : ""}`}
+      >
+        <div className="min-w-0 space-y-2 xl:overflow-y-auto">
           <GenomePicker
             choices={choices}
             value={openGenomes.length === 1 ? openGenomes[0] : ""}
@@ -151,7 +154,13 @@ export function GenomeBrowserView({ loaded, picks }: { loaded: LoadedBrowserConf
           {problem && <p className="text-sm text-red-700">{problem}</p>}
         </div>
         {hasBloom && (
-          <div ref={panelRef} className="min-w-0 lg:max-h-[22rem] lg:overflow-y-auto">
+          <div
+            ref={panelRef}
+            tabIndex={0}
+            role="region"
+            aria-label="Clicked gene"
+            className="max-h-[22rem] min-w-0 overflow-y-auto xl:max-h-none"
+          >
             <GenomeGenePanel
               selected={selected}
               bloomBuilds={loaded.bloomBuilds}

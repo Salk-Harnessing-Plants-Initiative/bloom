@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** The panel under the genome browser: what it shows for a selected gene, and the dataset choice. */
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 
 import { GenomeGenePanel } from "@/components/genome-gene-panel";
@@ -146,6 +146,25 @@ describe("GenomeGenePanel", () => {
     expect(await screen.findByText("0 · Cortex")).toBeTruthy();
   });
 
+  it("brings a dataset just added into view once its table is read", async () => {
+    setUp();
+    const scrollIntoView = vi.fn();
+    const before = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scrollIntoView;
+    onTestFinished(() => {
+      Element.prototype.scrollIntoView = before;
+    });
+    const props = { selected: SELECTED, bloomBuilds: BUILDS, onDatasetsChange: vi.fn() };
+    const { rerender } = render(<GenomeGenePanel datasetIds={[16]} {...props} />);
+    await screen.findByLabelText("Single-cell dataset");
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    expect(props.onDatasetsChange).toHaveBeenLastCalledWith([16, 15]);
+    rerender(<GenomeGenePanel datasetIds={[16, 15]} {...props} />);
+    await screen.findByRole("heading", { name: "Dataset 15" });
+    await vi.waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1));
+    expect(scrollIntoView.mock.contexts[0]).toBe(screen.getByRole("heading", { name: "Dataset 15" }).closest("div.rounded"));
+  });
+
   it("switches and adds datasets through the picker, and refuses a fifth", async () => {
     setUp({ datasets: [ds(16), ds(15), ds(12), ds(11), ds(10)] });
     const onDatasetsChange = show();
@@ -229,7 +248,7 @@ describe("GenomeGenePanel", () => {
     await vi.waitFor(() => expect(datasetExpression).toHaveBeenCalledTimes(2));
     await new Promise((r) => setTimeout(r, 0));
     expect(screen.queryByText("0 · Cortex")).toBeNull();
-    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("AT2G01010");
+    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("AT2G01010 · athaliana.col-0.hpiv02 v1");
     expect(screen.getByRole("link", { name: "UMAP" }).getAttribute("href")).toBe("/app/expression/2/16?gene=AT2G01010");
   });
 

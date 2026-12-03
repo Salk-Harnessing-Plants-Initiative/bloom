@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { ClusterRow } from "@/components/expression-lib/cluster-expression";
+import { genomeLabel } from "@/lib/jbrowse/bloom-genomes";
 import { addDataset, chooseDatasets, readVersionDatasets, type BrowserDataset } from "@/lib/jbrowse/browser-datasets";
 import { genesPageLink, readCandidate, type Candidate } from "@/lib/jbrowse/gene-candidate";
 import {
@@ -94,6 +95,7 @@ export function GenomeGenePanel({
         <h2 className="font-semibold text-stone-800">
           {gene.value.id}
           {gene.value.name && gene.value.name !== gene.value.id ? ` (${gene.value.name})` : ""}
+          <span className="font-normal text-stone-500"> · {genomeLabel(selected.assembly)}</span>
         </h2>
         <CandidateStatus candidate={candidate} />
         <Link href={orthobrowserLink(gene.value.id)} className={LINK}>
@@ -152,6 +154,8 @@ function Datasets({
   const others = available.filter((d) => !shownIds.includes(d.id));
   const [picked, setPicked] = useState<number | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
+  // The dataset just added, brought into view once its table is in.
+  const [added, setAdded] = useState<number | null>(null);
   const pick = others.find((d) => d.id === picked) ?? others[0];
 
   if (available.length === 0) return <p className="text-stone-600">No single-cell dataset records this genome version.</p>;
@@ -187,7 +191,10 @@ function Datasets({
             onClick={() => {
               const next = addDataset(shownIds, pick!.id);
               setRefused(next.refused);
-              if (!next.refused) onDatasetsChange(next.ids);
+              if (!next.refused) {
+                setAdded(pick!.id);
+                onDatasetsChange(next.ids);
+              }
             }}
           >
             Add
@@ -202,6 +209,7 @@ function Datasets({
             dataset={dataset}
             gene={gene}
             read={read}
+            reveal={dataset.id === added}
             onRemove={
               chosen.length > 1 ? () => (setRefused(null), onDatasetsChange(shownIds.filter((id) => id !== dataset.id))) : undefined
             }
@@ -217,14 +225,22 @@ function DatasetTable({
   gene,
   read,
   onRemove,
+  reveal = false,
 }: {
   dataset: BrowserDataset;
   gene: BrowserGene;
   read: (dataset: BrowserDataset) => Promise<DatasetExpression>;
   onRemove?: () => void;
+  /** Scrolls this dataset into view once read: it was just added, maybe below the panel's fold. */
+  reveal?: boolean;
 }) {
   const result = useRead(`${dataset.id}\n${gene.id}`, () => read(dataset));
   const expression = result?.state === "done" ? result.value : null;
+  const box = useRef<HTMLDivElement>(null);
+  const readState = result?.state ?? "loading";
+  useEffect(() => {
+    if (reveal && readState !== "loading") box.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+  }, [reveal, readState]);
   const title = <h3 className="font-medium text-stone-800">{dataset.name}</h3>;
   const remove = onRemove && (
     <button type="button" className="ml-auto text-stone-500 hover:text-stone-800" aria-label={`Stop showing ${dataset.name}`} onClick={onRemove}>
@@ -241,7 +257,7 @@ function DatasetTable({
           ? { text: result.message, failed: true }
           : { text: expression!.message, failed: expression!.status === "error" };
     return (
-      <div className="flex w-full items-baseline gap-2">
+      <div ref={box} className="flex w-full items-baseline gap-2">
         {title}
         <p className={note.failed ? "text-red-700" : "text-stone-500"}>{note.text}</p>
         {remove}
@@ -249,7 +265,7 @@ function DatasetTable({
     );
   }
   return (
-    <div className="min-w-[18rem] rounded border border-stone-200 p-2">
+    <div ref={box} className="min-w-[18rem] max-w-full overflow-x-auto rounded border border-stone-200 p-2">
       <div className="mb-1 flex items-center gap-2">
         {title}
         <Link

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 
-import { parseGenomeVersion } from "@/lib/jbrowse/bloom-genomes";
+import { genomeLabel } from "@/lib/jbrowse/bloom-genomes";
 import { groupByGenome, searchScope } from "@/lib/jbrowse/browser-session";
 import { searchGenes, type GenePlace } from "@/lib/jbrowse/gene-links";
 import { MAX_PICKS } from "@/lib/jbrowse/several-genes";
@@ -23,12 +23,6 @@ interface Props {
   /** Opens several genes of one genome together. */
   onOpenTogether: (assembly: string, genes: GenePlace[]) => Promise<void>;
 }
-
-/** A Bloom genome version as people read it, e.g. "tair10 v1". */
-const genomeLabel = (assembly: string) => {
-  const v = parseGenomeVersion(assembly);
-  return v ? `${v.genome} v${v.version}` : assembly;
-};
 
 const same = (a: GenePlace, b: GenePlace) => a.assembly === b.assembly && a.gene === b.gene;
 
