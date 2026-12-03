@@ -111,6 +111,16 @@ describe("GenomeGenePanel", () => {
     expect(labels).toEqual(["c0", "c1", "c2", "c10", "No cluster"]);
   });
 
+  it("gives a dataset without the gene one line with its name, and no table", async () => {
+    setUp();
+    datasetExpression.mockResolvedValue({ status: "no counts", message: "AT1G01010 is not among this dataset's genes." });
+    show();
+    const note = await screen.findByText("AT1G01010 is not among this dataset's genes.");
+    expect(note.parentElement!.querySelector("h3")?.textContent).toBe("Dataset 16");
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.queryByRole("link", { name: "UMAP" })).toBeNull();
+  });
+
   it("shows a candidate's status, linked to the Genes page", async () => {
     setUp({ candidate: { gene: "AT1G01010.TAIR10", status: "Validated", category: "Root depth" } });
     show();

@@ -203,8 +203,7 @@ function JBrowse({ loaded, picks, onSession, onChange, onDefaultOpened, onSelect
   }
 
   return (
-    // JBrowse sizes itself to the full screen height; held shorter so the gene panel shows below it.
-    <div className="p-4 [&_.MuiScopedCssBaseline-root>div:has(>header)]:h-full [&_.MuiScopedCssBaseline-root>div]:h-[max(60vh,28rem)]">
+    <div className="bloom-jbrowse p-4">
       {launchError && <p className="pb-2 text-sm text-red-700">{launchError}</p>}
       <JBrowseApp viewState={viewState} />
     </div>
