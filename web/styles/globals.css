@@ -37,9 +37,9 @@ body {
   border-radius: 10px;
 }
 
-/* JBrowse sizes itself to the full screen height; held shorter so the gene panel shows below it,
-   with the views and the drawer scrolling inside. `isolate` on the box keeps JBrowse's layers
-   under the page's own drop-downs. */
+/* JBrowse sizes itself to the full screen height; held shorter so it fits on screen under the
+   toolbar and the gene strip, with the views and the drawer scrolling inside. `isolate` on the
+   box keeps JBrowse's layers under the page's own drop-downs. */
 .bloom-jbrowse .MuiScopedCssBaseline-root > div {
   height: max(60vh, 28rem);
   grid-template-rows: minmax(0, 1fr);
