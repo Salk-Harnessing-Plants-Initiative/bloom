@@ -10,7 +10,7 @@ interface Props {
   onChoose: (name: string) => void;
 }
 
-/** The genome selector above the gene search: Bloom's genomes, then the other HPI genomes. */
+/** The genome selector, beside the gene search on the browser's toolbar: Bloom's genomes, then the other HPI genomes. */
 export function GenomePicker({ choices, value, disabled, onChoose }: Props) {
   const group = (label: string, list: GenomeChoice[]) =>
     list.length > 0 && (
