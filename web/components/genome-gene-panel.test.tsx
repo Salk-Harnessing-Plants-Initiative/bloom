@@ -107,7 +107,7 @@ describe("GenomeGenePanel", () => {
     datasetExpression.mockResolvedValue({ ...ROWS, rows: [row("c0", 0), row("c1", 1), row("c10", 2), row("c2", 3), row(null, null)] });
     show();
     await screen.findByText("c10");
-    const labels = screen.getAllByRole("row").slice(1).map((r) => r.querySelector("td")!.textContent);
+    const labels = screen.getAllByRole("columnheader").map((c) => c.textContent);
     expect(labels).toEqual(["c0", "c1", "c2", "c10", "No cluster"]);
   });
 

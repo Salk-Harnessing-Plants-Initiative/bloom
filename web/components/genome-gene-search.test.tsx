@@ -97,6 +97,26 @@ describe("GenomeGeneSearch", () => {
     expect(onGoTo).toHaveBeenCalledWith(place("AT1G01010", "b.v2"));
   });
 
+  it("drops the matches down over the page, closed by Escape, a click elsewhere, or going to a gene", async () => {
+    const { onGoTo } = renderSearch();
+    type("AT1G0101");
+    const list = await screen.findByRole("listbox", { name: "Genes found" });
+    expect(list.className).toMatch(/absolute/);
+
+    fireEvent.keyDown(screen.getByRole("searchbox"), { key: "Escape" });
+    expect(screen.queryByRole("listbox")).toBeNull();
+    fireEvent.focus(screen.getByRole("searchbox"));
+    fireEvent.click(screen.getByLabelText("Pick AT1G01020 in a v1"));
+    expect(screen.getByRole("listbox")).toBeTruthy(); // picking keeps it open
+
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByRole("listbox")).toBeNull();
+    fireEvent.focus(screen.getByRole("searchbox"));
+    fireEvent.click(screen.getAllByRole("button", { name: "AT1G01010" })[0]);
+    expect(onGoTo).toHaveBeenCalled();
+    expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
   it("keeps to the picked genome, then opens the picks together", async () => {
     const { onOpenTogether } = renderSearch();
     type("AT1G0101");

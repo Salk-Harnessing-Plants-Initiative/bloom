@@ -131,45 +131,40 @@ export function GenomeBrowserView({ loaded, picks }: { loaded: LoadedBrowserConf
   const hasBloom = loaded.bloomGenomes.length > 0;
   return (
     <>
-      {/* Search on the left and the clicked gene on the right above the browser, on wide screens
-          in a row of fixed height so neither moves the browser as it fills in; stacked below xl. */}
-      <div
-        className={`grid gap-4 px-4 ${hasBloom ? "xl:h-[22rem] xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] xl:grid-rows-[minmax(0,1fr)]" : ""}`}
-      >
-        <div className="min-w-0 space-y-2 xl:overflow-y-auto">
-          <GenomePicker
-            choices={choices}
-            value={openGenomes.length === 1 ? openGenomes[0] : ""}
-            disabled={!ready}
-            onChoose={onChooseGenome}
-          />
-          {hasBloom && (
-            <GenomeGeneSearch
-              bloomBuilds={loaded.bloomBuilds}
-              openGenomes={searchedGenomes(openGenomes, defaultGenome)}
-              onGoTo={onGoTo}
-              onOpenTogether={onOpenTogether}
-            />
-          )}
-          {problem && <p className="text-sm text-red-700">{problem}</p>}
-        </div>
+      {/* One toolbar line, then the clicked gene as a strip, then the browser. */}
+      <div className="flex flex-wrap items-center gap-3 px-4">
+        <GenomePicker
+          choices={choices}
+          value={openGenomes.length === 1 ? openGenomes[0] : ""}
+          disabled={!ready}
+          onChoose={onChooseGenome}
+        />
         {hasBloom && (
-          <div
-            ref={panelRef}
-            tabIndex={0}
-            role="region"
-            aria-label="Clicked gene"
-            className="max-h-[22rem] min-w-0 overflow-y-auto xl:max-h-none"
-          >
-            <GenomeGenePanel
-              selected={selected}
-              bloomBuilds={loaded.bloomBuilds}
-              datasetIds={datasetIds}
-              onDatasetsChange={onDatasetsChange}
-            />
-          </div>
+          <GenomeGeneSearch
+            bloomBuilds={loaded.bloomBuilds}
+            openGenomes={searchedGenomes(openGenomes, defaultGenome)}
+            onGoTo={onGoTo}
+            onOpenTogether={onOpenTogether}
+          />
         )}
       </div>
+      {problem && <p className="px-4 text-sm text-red-700">{problem}</p>}
+      {hasBloom && (
+        <div
+          ref={panelRef}
+          tabIndex={0}
+          role="region"
+          aria-label="Clicked gene"
+          className="mx-4 max-h-[20rem] overflow-y-auto"
+        >
+          <GenomeGenePanel
+            selected={selected}
+            bloomBuilds={loaded.bloomBuilds}
+            datasetIds={datasetIds}
+            onDatasetsChange={onDatasetsChange}
+          />
+        </div>
+      )}
       <JBrowseClient
         loaded={loaded}
         picks={picks}

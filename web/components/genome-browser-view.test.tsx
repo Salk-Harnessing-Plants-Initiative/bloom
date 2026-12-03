@@ -95,27 +95,25 @@ afterEach(() => {
 });
 
 describe("GenomeBrowserView", () => {
-  it("offers no gene search or gene panel, in one column, when Bloom holds no browsable genome", () => {
+  it("offers no gene search or gene panel when Bloom holds no browsable genome", () => {
     cleanup();
     search = undefined;
     panel = undefined;
     render(<GenomeBrowserView loaded={{ ...loaded, bloomGenomes: [], bloomBuilds: {} }} picks={null} />);
     expect(search).toBeUndefined();
     expect(panel).toBeUndefined();
-    expect(screen.getByTestId("genome-picker").closest(".grid")!.className).not.toMatch(/grid-cols/);
+    expect(screen.queryByRole("region", { name: "Clicked gene" })).toBeNull();
   });
 
-  it("puts the search left and the gene panel right, in a row of fixed height above the browser", () => {
-    const row = screen.getByTestId("gene-search").closest(".grid")!;
-    const [left, right] = Array.from(row.children);
-    expect(left.contains(screen.getByTestId("genome-picker"))).toBe(true);
-    expect(left.contains(screen.getByTestId("gene-search"))).toBe(true);
-    expect(right.contains(screen.getByTestId("gene-panel"))).toBe(true);
-    expect(row.className).toMatch(/xl:grid-cols-/);
-    expect(row.className).toMatch(/xl:h-\[22rem\]/);
-    expect(right.className).toMatch(/overflow-y-auto/);
-    const follows = row.compareDocumentPosition(screen.getByTestId("jbrowse"));
-    expect(follows & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  it("puts the genome and search on one line, then the clicked gene, then the browser", () => {
+    const toolbar = screen.getByTestId("gene-search").parentElement!;
+    expect(toolbar.contains(screen.getByTestId("genome-picker"))).toBe(true);
+    const strip = screen.getByRole("region", { name: "Clicked gene" });
+    expect(strip.contains(screen.getByTestId("gene-panel"))).toBe(true);
+    expect(strip.className).toMatch(/overflow-y-auto/);
+    const after = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(after(toolbar, strip)).toBe(true);
+    expect(after(strip, screen.getByTestId("jbrowse"))).toBe(true);
   });
 
   it("searches the genomes open in JBrowse, kept up as its views change", () => {
