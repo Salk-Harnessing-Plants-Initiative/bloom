@@ -97,8 +97,9 @@ def _feature(line: str) -> Feature:
 
 
 def transcripts(parts: list[Feature], gene_id: str) -> list[Transcript]:
-    """The gene's transcripts with their CDS parts in position order (join, then turn the
-    whole for a - strand gene)."""
+    """The gene's transcripts with their coding parts in position order (join, then turn
+    the whole for a - strand transcript). A stop_codon line not inside a CDS line is added,
+    as Ensembl and NCBI GTFs keep the stop out of the CDS."""
     gene = f"gene:{gene_id}"
     found = {
         f.id: Transcript(id=f.id.removeprefix("transcript:"), strand=f.strand)
@@ -108,9 +109,33 @@ def transcripts(parts: list[Feature], gene_id: str) -> list[Transcript]:
     for f in parts:
         if f.type == "CDS" and f.parent in found:
             found[f.parent].cds.append(f)
+    for f in parts:
+        if f.type == "stop_codon" and f.parent in found:
+            coding = found[f.parent].cds
+            if coding and not any(
+                c.start <= f.start and f.end <= c.end for c in coding
+            ):
+                coding.append(f)
     for transcript in found.values():
         transcript.cds.sort(key=lambda f: f.start)
     return sorted(found.values(), key=lambda t: t.id)
+
+
+def one_strand(transcript: Transcript) -> bool:
+    """Whether the transcript and all its coding parts lie on one strand, + or -; a
+    trans-spliced transcript's don't, and joining them would give a false sequence."""
+    return transcript.strand in ("+", "-") and all(
+        f.strand == transcript.strand for f in transcript.cds
+    )
+
+
+def start_phase(transcript: Transcript) -> int:
+    """Bases to skip before the first whole codon: the phase of the 5'-most CDS part (the
+    highest one on the - strand); 0 when it gives none."""
+    if not transcript.cds:
+        return 0
+    first = transcript.cds[-1] if transcript.strand == "-" else transcript.cds[0]
+    return int(first.phase) if first.phase in ("1", "2") else 0
 
 
 def reverse_complement(bases: str) -> str:

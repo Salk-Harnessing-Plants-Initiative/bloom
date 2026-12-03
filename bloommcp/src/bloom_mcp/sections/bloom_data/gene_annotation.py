@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from bloom_mcp.contract import as_mcp_tool
 from bloom_mcp.data_access import genome_reads, json_files
-from bloom_mcp.data_access.gene_reads import stem
+from bloom_mcp.data_access.genome_reads import GeneMatch, Version
 from bloom_mcp.tools import _ports
 
 from . import _genome
@@ -30,7 +30,8 @@ class GeneAnnotationParams(BaseModel):
     genes: list[str] = Field(
         min_length=1,
         max_length=MAX_GENES,
-        description="Gene ids as the genome names them (a transcript number is trimmed).",
+        description="Gene ids or names as the genome has them; a transcript id "
+        "(e.g. Chr1_g000010.t1) gives its gene's terms.",
     )
 
 
@@ -40,6 +41,7 @@ class Term(BaseModel):
 
 
 class GeneTerms(BaseModel):
+    asked: str
     gene: str
     source: str
     build: int
@@ -60,9 +62,15 @@ class GeneAnnotationResult(BaseModel):
     genome: str
     builds: list[Build]
     annotations: list[GeneTerms]
-    not_annotated: list[str] = Field(
-        default=[], description="Genes no build gives a term to."
+    no_terms: list[str] = Field(
+        default=[], description="Genes in this genome that no build gives a term to."
     )
+    not_in_genome: list[str] = Field(
+        default=[],
+        description="Names that are no gene of this genome version: a typo, or a gene "
+        "of another genome.",
+    )
+    notes: list[str] = []
     note: str = NOTE
 
 
@@ -89,51 +97,116 @@ def gene_annotation(params: GeneAnnotationParams) -> GeneAnnotationResult:
         ],
         annotations=[],
     )
+    asked = list(dict.fromkeys(g.strip() for g in params.genes))
     if not builds:
         result.note = f"{version.label} has no ready annotation build yet. " + NOTE
-        result.not_annotated = list(dict.fromkeys(params.genes))
+        result.no_terms = asked
         return result
-    covered: set[str] = set()
-    for build in builds:
-        document = json_files.load(
-            "genome_annotation_builds", build, _ports.file_reader()
+    files = [
+        _File(
+            build,
+            json_files.load("genome_annotation_builds", build, _ports.file_reader()),
         )
-        genes = document.get("genes", {})
-        by_lower = {key.lower(): key for key in genes}
-        for gene in dict.fromkeys(params.genes):
-            found = _entry(genes, by_lower, gene)
-            if found is not None:
-                covered.add(gene)
-                result.annotations.append(
-                    _terms(gene, build, found, document.get("terms", {}))
-                )
-    result.not_annotated = [g for g in dict.fromkeys(params.genes) if g not in covered]
+        for build in builds
+    ]
+    genes = _GeneList(version)
+    for name in asked:
+        gene, note = _resolve(name, files, genes)
+        if note:
+            result.notes.append(note)
+        if gene is None:
+            continue
+        entries = [(f, f.entry(gene)) for f in files]
+        found = [(f, entry) for f, entry in entries if entry is not None]
+        if not found:
+            result.no_terms.append(name)
+        for f, entry in found:
+            result.annotations.append(_terms(name, gene, f, entry))
+    result.not_in_genome = [n for n in asked if n in genes.missing]
+    if genes.unchecked:
+        result.no_terms += genes.unchecked
+        result.notes.append(
+            f"{version.label} has no genome browser build, so genes without terms "
+            "couldn't be checked against its gene list."
+        )
     return result
 
 
-def _entry(
-    genes: dict[str, Any], by_lower: dict[str, str], gene: str
-) -> dict[str, Any] | None:
-    """The gene's entry: as given, or without a transcript number, ignoring case."""
-    for key in dict.fromkeys([gene.lower(), stem(gene).lower()]):
-        if key in by_lower:
-            return genes[by_lower[key]]
-    return None
+class _File:
+    """One annotation build's file, with its gene ids by lower case."""
+
+    def __init__(self, build: dict[str, Any], document: dict[str, Any]) -> None:
+        self.build = build
+        self.genes: dict[str, Any] = document.get("genes", {})
+        self.terms: dict[str, Any] = document.get("terms", {})
+        self.by_lower = {key.lower(): key for key in self.genes}
+
+    def key(self, name: str) -> str | None:
+        return self.by_lower.get(name.lower())
+
+    def entry(self, gene: str) -> dict[str, Any] | None:
+        key = self.key(gene)
+        return self.genes[key] if key is not None else None
 
 
-def _terms(
-    gene: str, build: dict[str, Any], info: dict[str, Any], terms: dict[str, Any]
-) -> GeneTerms:
+class _GeneList:
+    """The genome's genes from its browser build, read only for names no file has."""
+
+    def __init__(self, version: Version) -> None:
+        self.version = version
+        self.build: dict[str, Any] | None = None
+        self.read = False
+        self.missing: set[str] = set()
+        self.unchecked: list[str] = []
+
+    def find(self, name: str) -> GeneMatch | None:
+        if not self.read:
+            self.build = genome_reads.browser_build(_ports.table_reader(), self.version)
+            self.read = True
+        if self.build is None:
+            self.unchecked.append(name)
+            return None
+        match = genome_reads.find_genes(_ports.table_reader(), self.build["id"], name)
+        if not match.rows:
+            self.missing.add(name)
+        return match
+
+
+def _resolve(
+    name: str, files: list[_File], genes: _GeneList
+) -> tuple[str | None, str | None]:
+    """The gene id `name` stands for, and a note when it isn't that id; (None, note) when
+    it stands for none, or several."""
+    if any(f.key(name) for f in files):
+        return name, None
+    gene = genome_reads.transcript_gene(name)
+    if gene is not None and any(f.key(gene) for f in files):
+        transcript = GeneMatch(asked=name, rows=[{"gene_id": gene}], transcript=name)
+        return gene, f"{transcript.note()} Terms are recorded per gene."
+    match = genes.find(name)
+    if match is None or not match.rows:
+        return None, None
+    if len(match.rows) > 1:
+        ids = ", ".join(r["gene_id"] for r in match.rows)
+        return None, f"'{name}' names several genes ({ids}); ask by gene id."
+    note = match.note()
+    if note and match.transcript:
+        note += " Terms are recorded per gene."
+    return match.rows[0]["gene_id"], note
+
+
+def _terms(name: str, gene: str, f: _File, info: dict[str, Any]) -> GeneTerms:
     grouped: dict[str, list[Term]] = {}
     for term_id in info.get("terms", []):
-        term = terms.get(term_id, {})
+        term = f.terms.get(term_id, {})
         grouped.setdefault(term.get("kind") or "other", []).append(
             Term(id=term_id, name=term.get("name"))
         )
     return GeneTerms(
-        gene=gene,
-        source=build["source"],
-        build=build["build"],
+        asked=name,
+        gene=f.key(gene) or gene,
+        source=f.build["source"],
+        build=f.build["build"],
         name=info.get("name"),
         description=info.get("description"),
         terms_by_kind=grouped,

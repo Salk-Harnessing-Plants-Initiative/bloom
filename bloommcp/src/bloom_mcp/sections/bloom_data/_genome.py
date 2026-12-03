@@ -85,17 +85,15 @@ def reports_genome_errors(func: Callable[..., _R]) -> Callable[..., _R]:
                 message="Bloom is preparing this genome's files for reading (first use).",
                 remedy="Ask again in a minute.",
             ) from None
-        except (genome_cache.GenomeFileProblem, FileReadError) as exc:
-            detail = (
-                str(exc)
-                if isinstance(exc, genome_cache.GenomeFileProblem)
-                else "A genome file couldn't be read."
-            )
+        except genome_cache.GenomeFileProblem as exc:
+            raise BloomMCPError(
+                code="tool_error", message=str(exc), remedy=exc.remedy
+            ) from None
+        except FileReadError:
             raise BloomMCPError(
                 code="tool_error",
-                message=detail,
-                remedy="Try again later; if it keeps failing, tell the user the Bloom team "
-                "can look into it.",
+                message="A genome file couldn't be read.",
+                remedy=genome_cache.RETRY_LATER,
             ) from None
 
     return wrapper

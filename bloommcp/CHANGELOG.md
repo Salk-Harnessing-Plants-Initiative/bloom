@@ -16,8 +16,9 @@ and this project uses [PEP 440](https://peps.python.org/pep-0440/) versioning
 - Genome tools, reading each genome's browser build from a local copy checked against its
   SHA-256 (`BLOOMMCP_GENOME_CACHE`, capped at 10 GB): `bloom_data_genome_region` (sequence up to
   50 kb and the features in a region, or the contigs), `bloom_data_gene_sequence` (genomic, CDS,
-  protein or promoter, on the gene's strand) and `bloom_data_gene_annotation` (GO, KEGG and
-  MapMan terms with names for up to 50 genes).
+  protein or promoter, on the gene's strand; a transcript id gives that transcript) and
+  `bloom_data_gene_annotation` (GO, KEGG and MapMan terms with names for up to 50 genes, by gene
+  id, name or transcript id).
 
 - `bloom_data_read_json`: a value, or a page of keys, from a JSON result file named by its
   table row (to start, genome annotation builds); values over 100,000 characters are described.

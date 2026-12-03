@@ -26,7 +26,9 @@ class GeneSequenceParams(BaseModel):
 
     genome: str = Field(max_length=200, description=_genome.GENOME_HELP)
     gene: str = Field(
-        max_length=200, description="The gene's id or name in this genome."
+        max_length=200,
+        description="The gene's id or name in this genome, or a transcript id "
+        "(e.g. Chr1_g000010.t1) for that transcript's cds or protein.",
     )
     kind: Literal["genomic", "cds", "protein", "promoter"] = Field(
         default="protein",
@@ -49,12 +51,21 @@ class SequenceOut(BaseModel):
     id: str
     length: int
     sequence: str
+    phase: int = Field(
+        default=0,
+        description="Bases before the CDS's first whole codon (its 5' CDS part's phase); "
+        "the protein is translated from there.",
+    )
     problems: list[str] = []
 
 
 class GeneSequenceResult(BaseModel):
     source: _genome.Source
+    asked: str
     gene: GeneOut | None = None
+    transcript: str | None = Field(
+        default=None, description="The transcript asked for, when a transcript id was."
+    )
     kind: str
     sequences: list[SequenceOut] = []
     matches: list[GeneOut] = Field(
@@ -76,26 +87,36 @@ def gene_sequence(params: GeneSequenceParams) -> GeneSequenceResult:
     promoter (promoter_length bases upstream). Finds the gene by id or name in the genome's
     browser build; several matches are listed for you to pick from."""
     opened = _genome.open_build(params.genome)
-    found = genome_reads.find_genes(
+    match = genome_reads.find_genes(
         _ports.table_reader(), opened.build["id"], params.gene
     )
-    result = GeneSequenceResult(source=opened.source, kind=params.kind)
-    if not found:
+    result = GeneSequenceResult(
+        source=opened.source, asked=match.asked, kind=params.kind
+    )
+    if not match.rows:
         raise fix_request(
             f"No gene '{params.gene}' in {opened.version.label}.",
             "Search genome_browser_genes with contains on gene_id or gene_name.",
         )
-    if len(found) > 1:
-        result.matches = [_gene(row) for row in found]
+    if len(match.rows) > 1:
+        result.matches = [_gene(row) for row in match.rows]
         return result
-    row = found[0]
+    row = match.rows[0]
     result.gene = _gene(row)
+    result.transcript = match.transcript
     result.browser_url = _genome.browser_link(opened.version, row["gene_id"])
     if params.kind != "genomic" and row["strand"] not in ("+", "-"):
         result.notes.append(
             "The gene's parts disagree on strand, so only its genomic span is given."
         )
         result.kind = "genomic"
+    if note := match.note():
+        if match.transcript and result.kind in ("cds", "protein"):
+            result.notes.append(f"{note} Only that transcript is shown.")
+        elif match.transcript:
+            result.notes.append(f"{note} This is the gene's {result.kind} sequence.")
+        else:
+            result.notes.append(note)
     if result.kind == "genomic":
         _genomic(opened, row, result)
     elif result.kind == "promoter":
@@ -138,8 +159,10 @@ def _coding(
     contig, start, end = row["contig"], row["gene_start"], row["gene_end"]
     parts = genome_files.features(opened.folder, contig, start, end)
     transcripts = [t for t in genome_files.transcripts(parts, row["gene_id"]) if t.cds]
+    if out.transcript is not None:
+        transcripts = [t for t in transcripts if t.id.lower() == out.transcript.lower()]
     if not transcripts:
-        out.notes.append("This gene has no CDS lines in the genome's annotation.")
+        out.notes.append("No CDS lines for this in the genome's annotation.")
         return
     if len(transcripts) > MAX_TRANSCRIPTS:
         out.notes.append(
@@ -147,14 +170,27 @@ def _coding(
         )
     span = genome_files.sequence(opened.folder, contig, start, end)
     for transcript in transcripts[:MAX_TRANSCRIPTS]:
+        if not genome_files.one_strand(transcript):
+            out.notes.append(
+                f"{transcript.id}'s parts are on different strands (trans-spliced), so "
+                "its CDS isn't joined; read the parts with genome_region."
+            )
+            continue
         joined = "".join(
             span[p.start - start : p.end - start + 1] for p in transcript.cds
         )
+        phase = genome_files.start_phase(transcript)
         cds = genome_files.stranded(joined, transcript.strand).upper()
-        protein = genome_files.translate(cds)
-        problems = genome_files.cds_problems(cds, protein)
+        protein = genome_files.translate(cds[phase:])
+        problems = genome_files.cds_problems(cds[phase:], protein)
+        if phase:
+            problems.insert(
+                0,
+                f"starts mid-codon (phase {phase}): the protein is read from base "
+                f"{phase + 1}; the gene model is likely partial",
+            )
         text = protein if kind == "protein" else cds
-        out.sequences.append(_seq(transcript.id, text, problems))
+        out.sequences.append(_seq(transcript.id, text, problems, phase))
 
 
 def _promoter(
@@ -182,7 +218,9 @@ def _promoter(
     ]
 
 
-def _seq(name: str, text: str, problems: list[str] | None = None) -> SequenceOut:
+def _seq(
+    name: str, text: str, problems: list[str] | None = None, phase: int = 0
+) -> SequenceOut:
     return SequenceOut(
-        id=name, length=len(text), sequence=text, problems=problems or []
+        id=name, length=len(text), sequence=text, phase=phase, problems=problems or []
     )

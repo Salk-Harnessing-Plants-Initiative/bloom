@@ -6,11 +6,12 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
-from .gene_reads import stem
 from .table_ports import BloomDataReader, Filter, Sort
 
 # `<name>.v<N>`, or `<name>` alone for its newest ready version.
 _VERSIONED = re.compile(r"^(?P<name>.+)\.v(?P<version>[1-9]\d{0,8})$")
+# A transcript number on the end of an id: Chr1_g000010.t1 (Helixer), AT4G28110.1.
+_TRANSCRIPT = re.compile(r"^(?P<gene>.+)\.(?:t)?(?P<number>\d+)$", re.IGNORECASE)
 MAX_GENE_MATCHES = 20
 _BUILD_COLUMNS = [
     "id",
@@ -108,28 +109,62 @@ def browser_build(reader: BloomDataReader, version: Version) -> dict[str, Any] |
     return rows[0] if rows else None
 
 
-def find_genes(
-    reader: BloomDataReader, build_id: int, name: str
+@dataclass(frozen=True)
+class GeneMatch:
+    """Genes found for what was asked; `transcript` is set when it was a transcript id."""
+
+    asked: str
+    rows: list[dict[str, Any]]
+    transcript: str | None = None
+
+    def note(self) -> str | None:
+        """How the answer's gene relates to what was asked, when not by its own id."""
+        if len(self.rows) != 1:
+            return None
+        gene_id = self.rows[0]["gene_id"]
+        if self.transcript is not None:
+            number = _TRANSCRIPT.match(self.transcript)["number"]
+            return f"{self.asked} is transcript {number} of gene {gene_id}."
+        if self.asked.lower() != gene_id.lower():
+            return f"{self.asked} is gene {gene_id} (by name)."
+        return None
+
+
+def find_genes(reader: BloomDataReader, build_id: int, name: str) -> GeneMatch:
+    """The build's genes whose id or name is `name`, ignoring case; whole values only, so
+    MYB41 never matches MYB410. Failing that, `name` read as a transcript id: its gene,
+    when the build has a gene by that id."""
+    name = name.strip()
+    rows = _genes(reader, build_id, Filter("gene_id", "iequals", name))
+    rows += _genes(reader, build_id, Filter("gene_name", "iequals", name))
+    if rows:
+        unique = {row["gene_id"]: row for row in rows}
+        found = sorted(unique.values(), key=lambda r: r["gene_id"])
+        return GeneMatch(asked=name, rows=found[:MAX_GENE_MATCHES])
+    transcript = _TRANSCRIPT.match(name)
+    if transcript is None:
+        return GeneMatch(asked=name, rows=[])
+    rows = _genes(reader, build_id, Filter("gene_id", "iequals", transcript["gene"]))
+    return GeneMatch(asked=name, rows=rows, transcript=name if rows else None)
+
+
+def transcript_gene(name: str) -> str | None:
+    """The gene id `name` would be if it were a transcript id, else None."""
+    match = _TRANSCRIPT.match(name.strip())
+    return match["gene"] if match else None
+
+
+def _genes(
+    reader: BloomDataReader, build_id: int, search: Filter
 ) -> list[dict[str, Any]]:
-    """The build's genes whose id, id without a transcript number, or name is `name`,
-    ignoring case; whole values only, so MYB41 never matches MYB410."""
-    found: dict[str, dict[str, Any]] = {}
-    searches = [
-        Filter("gene_id", "iequals", v) for v in dict.fromkeys([name, stem(name)])
-    ]
-    searches.append(Filter("gene_name", "iequals", name))
-    for search in searches:
-        rows = reader.select(
-            "genome_browser_genes",
-            _GENE_COLUMNS,
-            [Filter("browser_build_id", "eq", build_id), search],
-            [Sort("browser_build_id"), Sort("gene_id")],
-            MAX_GENE_MATCHES,
-            0,
-        )
-        for row in rows:
-            found.setdefault(row["gene_id"], row)
-    return sorted(found.values(), key=lambda r: r["gene_id"])[:MAX_GENE_MATCHES]
+    return reader.select(
+        "genome_browser_genes",
+        _GENE_COLUMNS,
+        [Filter("browser_build_id", "eq", build_id), search],
+        [Sort("browser_build_id"), Sort("gene_id")],
+        MAX_GENE_MATCHES,
+        0,
+    )
 
 
 def annotation_builds(

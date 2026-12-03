@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-import copy
-
-import pytest
 from genome_tools_data import (
     CHR1,
     FOLDER,
@@ -12,51 +9,25 @@ from genome_tools_data import (
     G1_PROTEIN,
     G2_CDS,
     G2_PROTEIN,
-    build_files,
-    stored,
-    tables,
 )
+from genome_tools_data import refused as _refused
 
-from bloom_mcp.contract.errors import BloomMCPError
 from bloom_mcp.data_access import genome_cache, json_files
-from bloom_mcp.data_access.fake_file_reader import FakeFileReader
-from bloom_mcp.data_access.fake_table_reader import FakeTableReader
 from bloom_mcp.sections.bloom_data.gene_annotation import gene_annotation
 from bloom_mcp.sections.bloom_data.gene_sequence import gene_sequence
 from bloom_mcp.sections.bloom_data.genome_region import genome_region
 from bloom_mcp.sections.bloom_data.read_json import read_json
-from bloom_mcp.tools import _ports
-
-
-@pytest.fixture(scope="module")
-def files(tmp_path_factory):
-    return build_files(tmp_path_factory.mktemp("tiny"))
-
-
-@pytest.fixture
-def genome(files, tmp_path, monkeypatch):
-    monkeypatch.setenv("BLOOMMCP_GENOME_CACHE", str(tmp_path / "cache"))
-    json_files._loaded.clear()
-    db = FakeTableReader(copy.deepcopy(tables(files)))
-    storage = FakeFileReader(stored(files))
-    previous = (_ports.table_reader(), _ports.file_reader())
-    _ports.configure(table_reader=db, file_reader=storage)
-    yield db, storage
-    _ports.configure(table_reader=previous[0], file_reader=previous[1])
-
-
-def _refused(call, params) -> str:
-    with pytest.raises(BloomMCPError) as err:
-        call(params)
-    return f"{err.value.code}: {err.value.message} {err.value.remedy}"
-
 
 # --- genome_region ---------------------------------------------------------------------
 
 
 def test_without_a_contig_lists_contigs_and_names_the_build(genome):
     result = genome_region({"genome": "tiny"})
-    assert [(c.name, c.length) for c in result.contigs] == [("chr1", 300), ("chr2", 40)]
+    assert [(c.name, c.length) for c in result.contigs] == [
+        ("chr1", 300),
+        ("chr2", 40),
+        ("chr3", 220),
+    ]
     assert result.source.genome == "tiny.v1" and result.source.browser_build == 1
 
 
@@ -108,6 +79,23 @@ def test_too_long_a_sequence_is_refused_with_the_cap(genome, monkeypatch):
         genome_region, {"genome": "tiny", "contig": "chr1", "start": 1, "end": 200}
     )
     assert "at most 100 bases" in text and "with_sequence" in text
+
+
+def test_a_contig_without_start_and_end_is_refused_plainly(genome):
+    message = _refused(genome_region, {"genome": "tiny", "contig": "chr1"})
+    assert message.startswith("invalid_input: Give start and end with contig")
+
+
+def test_start_or_end_without_a_contig_is_refused(genome):
+    message = _refused(genome_region, {"genome": "tiny", "start": 5, "end": 9})
+    assert "start and end need a contig" in message
+
+
+def test_an_end_before_the_start_is_refused_plainly(genome):
+    message = _refused(
+        genome_region, {"genome": "tiny", "contig": "chr1", "start": 9, "end": 5}
+    )
+    assert "end 5 is before start 9" in message
 
 
 def test_withdrawn_or_unknown_versions_are_refused(genome):
@@ -231,17 +219,18 @@ def test_an_unknown_gene_is_refused(genome):
 def test_annotation_terms_with_names_grouped_by_kind(genome):
     result = gene_annotation({"genome": "tiny", "genes": ["g1.1", "G2"]})
     [entry] = result.annotations
-    assert entry.gene == "g1.1" and entry.name == "MYB41" and entry.source == "eggnog"
+    assert entry.asked == "g1.1" and entry.gene == "G1"
+    assert entry.name == "MYB41" and entry.source == "eggnog"
     assert entry.terms_by_kind["BP"][0].name == "suberin biosynthetic process"
     assert [t.id for t in entry.terms_by_kind["KEGG"]] == ["map00073"]
-    assert result.not_annotated == ["G2"]
+    assert result.no_terms == ["G2"] and result.not_in_genome == []
 
 
 def test_no_annotation_build_says_so(genome):
     db, _ = genome
     db.tables["genome_annotation_builds"].clear()
     result = gene_annotation({"genome": "tiny", "genes": ["G1"]})
-    assert "no ready annotation build" in result.note and result.not_annotated == ["G1"]
+    assert "no ready annotation build" in result.note and result.no_terms == ["G1"]
 
 
 def test_read_json_by_key_with_colons_in_keys(genome):
@@ -260,7 +249,8 @@ def test_read_json_pages_keys(genome):
             "list_keys": True,
         }
     )
-    assert first.keys == ["GO:0010345", "map00073"] and first.next_cursor is None
+    assert first.keys == ["GO:0010345", "GO:0016301", "map00073"]
+    assert first.next_cursor is None
 
 
 def test_read_json_describes_a_value_too_large(genome, monkeypatch):
@@ -270,6 +260,7 @@ def test_read_json_describes_a_value_too_large(genome, monkeypatch):
     )
     assert result.value is None and result.described["first_keys"] == [
         "GO:0010345",
+        "GO:0016301",
         "map00073",
     ]
 

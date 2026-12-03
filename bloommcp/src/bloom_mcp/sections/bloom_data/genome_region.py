@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field
 
 from bloom_mcp.contract import as_mcp_tool
 from bloom_mcp.data_access import genome_files
@@ -37,14 +37,6 @@ class GenomeRegionParams(BaseModel):
         description=f"Include the DNA sequence (at most {MAX_SEQUENCE_BASES:,} bases); "
         f"false allows a region up to {MAX_FEATURE_SPAN:,} bases for features only.",
     )
-
-    @model_validator(mode="after")
-    def _region(self) -> GenomeRegionParams:
-        if self.contig is not None and (self.start is None or self.end is None):
-            raise ValueError("give start and end with contig")
-        if self.start is not None and self.end is not None and self.end < self.start:
-            raise ValueError("end must not be before start")
-        return self
 
 
 class Contig(BaseModel):
@@ -84,6 +76,7 @@ def genome_region(params: GenomeRegionParams) -> GenomeRegionResult:
     and CDS overlapping it, from the genome's browser build. Without a contig, lists the
     genome's contigs and lengths. For one gene's sequence, CDS, protein or promoter use
     gene_sequence; to find where a gene is, query genome_browser_genes."""
+    _check_params(params)
     opened = _genome.open_build(params.genome)
     lengths = genome_files.contigs(opened.folder)
     if params.contig is None:
@@ -122,6 +115,24 @@ def genome_region(params: GenomeRegionParams) -> GenomeRegionResult:
         features_total=len(found),
         browser_url=_genome.browser_link(opened.version, loc),
     )
+
+
+def _check_params(params: GenomeRegionParams) -> None:
+    has_start, has_end = params.start is not None, params.end is not None
+    if params.contig is None and (has_start or has_end):
+        raise fix_request(
+            "start and end need a contig.",
+            "Give contig, start and end, or none of them to list the contigs.",
+        )
+    if params.contig is not None and not (has_start and has_end):
+        raise fix_request(
+            "Give start and end with contig.", "Ask again with all three."
+        )
+    if has_start and has_end and params.end < params.start:
+        raise fix_request(
+            f"end {params.end:,} is before start {params.start:,}.",
+            "Give start before end; both are 1-based and included.",
+        )
 
 
 def _check_region(
