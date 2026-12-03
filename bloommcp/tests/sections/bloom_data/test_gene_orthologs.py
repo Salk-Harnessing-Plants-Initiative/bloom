@@ -15,7 +15,8 @@ from gene_orthologs_data import (
 )
 from genome_tools_data import HELIXER, build_files, refused
 
-from bloom_mcp.data_access import genome_cache
+from bloom_mcp.data_access import genome_cache, genome_orthologs
+from bloom_mcp.data_access.table_ports import DatabaseBusy
 from bloom_mcp.sections.bloom_data import gene_orthologs as orthologs_module
 from bloom_mcp.sections.bloom_data.gene_annotation import gene_annotation
 from bloom_mcp.sections.bloom_data.gene_orthologs import gene_orthologs
@@ -78,7 +79,8 @@ def test_orthologs_are_placed_in_each_genome_with_protein_identity(two_genomes):
     placed = [(p.genome, p.gene_id) for p in result.placed]
     assert placed == [("tiny.v1", "G2"), ("tiny2.v1", "AT4G28110"), ("tiny2.v1", "Q1")]
     q1 = result.placed[2]
-    assert q1.identity == 1.0 and q1.coverage == 1.0 and q1.protein_length == 5
+    assert q1.identity == 1.0 and q1.protein_length == 5
+    assert q1.query_coverage == 1.0 and q1.target_coverage == 1.0
     assert q1.contig == "chr1" and q1.start == 11 and q1.end == 100
     assert 0 < result.placed[0].identity < 1
 
@@ -100,6 +102,24 @@ def test_an_annotated_arabidopsis_id_is_placed_by_its_plain_id(two_genomes):
 def test_genomes_limits_where_orthologs_are_placed(two_genomes):
     result = gene_orthologs({"genome": "tiny", "gene": "G1", "genomes": ["tiny2"]})
     assert {p.genome for p in result.placed} == {"tiny2.v1"}
+    assert result.in_other_genomes == {"tiny.v1": ["G2"]}
+    assert "G2" not in sum(result.not_placed.values(), [])
+
+
+def test_a_named_genome_without_a_build_is_noted(two_genomes):
+    db, _ = two_genomes
+    db.tables["genome_reference_versions"].append(
+        {"id": 20, "genome_id": 4, "version": 2, "status": "ready"}
+    )
+    result = gene_orthologs(
+        {"genome": "tiny", "gene": "G1", "genomes": ["tiny2.v2", "tiny"]}
+    )
+    assert result.genomes_searched == ["tiny.v1"]
+    assert any("tiny2.v2 has no genome browser build" in n for n in result.notes)
+
+
+def test_an_empty_genomes_list_is_refused(two_genomes):
+    assert refused(gene_orthologs, {"genome": "tiny", "gene": "G1", "genomes": []})
 
 
 def test_an_uncached_genome_is_placed_without_identity(two_genomes, monkeypatch):
@@ -137,3 +157,76 @@ def test_list_tables_points_genes_to_gene_orthologs(two_genomes):
     from bloom_mcp.sections.bloom_data.list_tables import list_tables
 
     assert "gene_orthologs" in list_tables({}).notes["genes"]
+
+
+def test_alignment_work_is_capped_per_call(two_genomes, monkeypatch):
+    monkeypatch.setattr(orthologs_module, "MAX_ALIGN_CELLS", 30)
+    result = gene_orthologs({"genome": "tiny", "gene": "G1"})
+    assert [p.identity is not None for p in result.placed] == [True, False, False]
+    assert any("alignment work reached its limit" in n for n in result.notes)
+
+
+# --- ortholog reads ------------------------------------------------------------------------
+
+
+def test_a_gene_answer_survives_failed_ortholog_reads(two_genomes, monkeypatch):
+    def busy(reader, gene_ids):
+        raise DatabaseBusy("busy")
+
+    monkeypatch.setattr(genome_orthologs, "genes_rows", busy)
+    result = gene_sequence({"genome": "tiny", "gene": "G1", "kind": "protein"})
+    assert result.sequences and result.orthologs is None
+    assert any("couldn't read orthogroups" in n for n in result.notes)
+    annotated = gene_annotation({"genome": "tiny", "genes": ["G1"]})
+    assert annotated.orthologs == {}
+    assert any("couldn't read orthogroups" in n for n in annotated.notes)
+
+
+def test_arabidopsis_ids_are_found_in_one_read(two_genomes):
+    db, _ = two_genomes
+    db.tables["genes"] += [
+        {
+            "gene_id": f"AT1G0{n}010.Araport11.447",
+            "ortho_group": None,
+            "reference_id": 4,
+        }
+        for n in range(1, 4)
+    ]
+    asked = ["AT4G28110", "AT1G01010", "at1g02010", "AT1G03010", "AT5G99999"]
+    before = len(db.calls)
+    found = genome_orthologs.genes_rows(db, asked)
+    assert [c for c in db.calls[before:] if c == "genes"] == ["genes", "genes"]
+    assert found["AT4G28110"]["gene_id"] == ARABIDOPSIS
+    assert found["at1g02010"]["gene_id"] == "AT1G02010.Araport11.447"
+    assert "AT5G99999" not in found
+
+
+@pytest.mark.parametrize("bulk", [True, False])
+def test_a_large_orthogroup_is_cut_the_same_way_either_read(two_genomes, bulk):
+    db, _ = two_genomes
+    db.tables["genes"] += [
+        {"gene_id": f"BIG{n:04d}", "ortho_group": "OGBIG", "reference_id": 1}
+        for n in range(250)
+    ]
+    if not bulk:
+        db.tables["genes"] += [
+            {"gene_id": f"PAD{n:04d}", "ortho_group": "OGPAD", "reference_id": 1}
+            for n in range(900)
+        ]
+    names = ["OGBIG"] if bulk else ["OGBIG", "OGPAD"]
+    group = genome_orthologs.orthogroups(db, names)["OGBIG"]
+    assert len(group.members) == genome_orthologs.MAX_MEMBERS and not group.complete
+    assert group.members[0]["gene_id"] == "BIG0000"
+
+
+def test_protein_identity_has_known_values():
+    found = genome_orthologs.protein_identity("MKPGF*", "MAWA*")
+    assert found == genome_orthologs.Identity(0.25, 0.8, 1.0)
+    assert genome_orthologs.protein_identity("MK", "MK") == genome_orthologs.Identity(
+        1.0, 1.0, 1.0
+    )
+
+
+@pytest.mark.parametrize(("query", "target"), [("*", "MK"), ("MK", "*"), ("", "")])
+def test_an_empty_protein_has_no_identity(query, target):
+    assert genome_orthologs.protein_identity(query, target) is None

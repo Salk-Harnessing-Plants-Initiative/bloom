@@ -3,10 +3,20 @@ by species, pointing to gene_orthologs for positions and protein identity."""
 
 from __future__ import annotations
 
+import logging
+
 from pydantic import BaseModel
 
 from bloom_mcp.data_access import genome_orthologs
+from bloom_mcp.data_access.table_ports import TableReadError
 from bloom_mcp.tools import _ports
+
+logger = logging.getLogger(__name__)
+
+UNREAD = (
+    "Bloom couldn't read orthogroups just now, so none are given; gene_orthologs may work "
+    "in a minute."
+)
 
 
 class OrthologsOut(BaseModel):
@@ -17,8 +27,17 @@ class OrthologsOut(BaseModel):
     note: str
 
 
-def ortholog_lines(gene_ids: list[str]) -> dict[str, OrthologsOut]:
-    """Each genome gene's ortholog line, from a few reads for all of them."""
+def ortholog_lines(gene_ids: list[str]) -> dict[str, OrthologsOut] | None:
+    """Each genome gene's ortholog line, from a few reads for all of them; None when those
+    reads fail, so the rest of the answer still goes out (say UNREAD)."""
+    try:
+        return _lines(gene_ids)
+    except TableReadError as exc:
+        logger.warning("ortholog lines not read: %s", type(exc).__name__)
+        return None
+
+
+def _lines(gene_ids: list[str]) -> dict[str, OrthologsOut]:
     reader = _ports.table_reader()
     rows = genome_orthologs.genes_rows(reader, gene_ids)
     names = [r["ortho_group"] for r in rows.values() if r.get("ortho_group")]
@@ -26,7 +45,7 @@ def ortholog_lines(gene_ids: list[str]) -> dict[str, OrthologsOut]:
     species = genome_orthologs.species_names(
         reader, [m for g in groups.values() for m in g.members]
     )
-    lines = {}
+    lines: dict[str, OrthologsOut] = {}
     for gene_id in dict.fromkeys(gene_ids):
         row = rows.get(gene_id) or {}
         group = groups.get(row.get("ortho_group") or "")

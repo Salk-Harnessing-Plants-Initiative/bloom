@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from functools import cache
 from typing import Any
 
 from Bio.Align import PairwiseAligner, substitution_matrices
@@ -21,6 +22,8 @@ MAX_MEMBERS = 200
 NO_SPECIES = "species not recorded"
 # PostgREST's in list stays short enough for the gateway's URL limit; one read's rows.
 _IN_CHUNK = 200
+# Arabidopsis ids looked up by prefix in one read.
+_PREFIX_CHUNK = 50
 _MAX_ROWS = 1000
 _GROUPS_PER_READ = _MAX_ROWS // MAX_MEMBERS
 _COLUMNS = {
@@ -72,14 +75,27 @@ def genes_rows(
             reader, "genes", [Filter("gene_id", "in", chunk)], len(chunk)
         ):
             found[row["gene_id"]] = row
-    for gene_id in wanted:
-        if gene_id not in found and _BARE_AGI.match(gene_id):
-            rows = _select(
-                reader, "genes", [Filter("gene_id", "istarts_with", gene_id + ".")], 1
+    bare = [g for g in wanted if g not in found and _BARE_AGI.match(g)]
+    for chunk in _chunks(bare, _PREFIX_CHUNK):
+        prefixes = [g + "." for g in chunk]
+        rows = _select(
+            reader,
+            "genes",
+            [Filter("gene_id", "istarts_with_any", prefixes)],
+            _MAX_ROWS,
+        )
+        for gene_id in chunk:
+            first = next(
+                (r for r in rows if _agi_of(r["gene_id"]) == gene_id.upper()), None
             )
-            if rows:
-                found[gene_id] = rows[0]
+            if first is not None:
+                found[gene_id] = first
     return found
+
+
+def _agi_of(gene_id: str) -> str | None:
+    match = _ANNOTATED_AGI.match(gene_id)
+    return match.group(1).upper() if match else None
 
 
 def orthogroups(reader: BloomDataReader, names: list[str]) -> dict[str, Orthogroup]:
@@ -95,7 +111,9 @@ def orthogroups(reader: BloomDataReader, names: list[str]) -> dict[str, Orthogro
             continue
         for name in chunk:
             members = [r for r in rows if r["ortho_group"] == name]
-            groups[name] = Orthogroup(name, members, complete=True)
+            groups[name] = Orthogroup(
+                name, members[:MAX_MEMBERS], complete=len(members) <= MAX_MEMBERS
+            )
     return groups
 
 
@@ -191,17 +209,34 @@ def _chunks(values: list[Any], size: int) -> list[list[Any]]:
     return [values[i : i + size] for i in range(0, len(values), size)]
 
 
-def protein_identity(query: str, target: str) -> tuple[float, float]:
-    """Identity (identical / aligned residues) and query coverage (aligned query residues /
-    query length) of a global BLOSUM62 alignment; stop codons are dropped first."""
+@dataclass(frozen=True)
+class Identity:
+    """identity: identical / aligned residue pairs (gaps not counted); coverage: aligned
+    residues / that protein's length, for the query and the target."""
+
+    identity: float
+    query_coverage: float
+    target_coverage: float
+
+
+def protein_identity(query: str, target: str) -> Identity | None:
+    """A global BLOSUM62 alignment's identity and coverages; stop codons dropped first.
+    None when either protein is empty."""
     query, target = query.rstrip("*"), target.rstrip("*")
+    if not query or not target:
+        return None
     counts = _aligner().align(query, target)[0].counts()
     aligned = counts.identities + counts.mismatches
-    if not aligned or not query:
-        return 0.0, 0.0
-    return round(counts.identities / aligned, 3), round(aligned / len(query), 3)
+    if not aligned:
+        return Identity(0.0, 0.0, 0.0)
+    return Identity(
+        round(counts.identities / aligned, 3),
+        round(aligned / len(query), 3),
+        round(aligned / len(target), 3),
+    )
 
 
+@cache
 def _aligner() -> PairwiseAligner:
     return PairwiseAligner(
         mode="global",

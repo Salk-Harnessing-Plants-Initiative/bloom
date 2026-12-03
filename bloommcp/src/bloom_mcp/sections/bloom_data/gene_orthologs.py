@@ -19,14 +19,20 @@ from ._common import fix_request, logs_call, reports_read_errors
 
 MAX_ALIGNED = 50
 MAX_PROTEIN_LENGTH = 5_000
+# Alignment work per call (query length x target length, summed): the aligner holds the
+# GIL, so this bounds how long one call can stall the server (~1 s).
+MAX_ALIGN_CELLS = 100_000_000
 MAX_GENOMES = 20
 # Most a call waits, in all, for other genomes' files before placing without identity.
 OTHER_GENOMES_WAIT_SECONDS = 10.0
 NOTE = (
-    "Orthogroups come from Bloom's genes table (genes.ortho_group). Identity and coverage "
-    "are of a global protein alignment (BLOSUM62) of each gene's longest protein against "
-    "the query's. Coordinates are 1-based with both ends included. Name the genome "
-    "versions you use."
+    "Orthogroups come from Bloom's genes table (genes.ortho_group); a group also holds the "
+    "query's paralogs. Each gene's longest protein is aligned end to end with the query's "
+    "(global, BLOSUM62, gap open -10, extend -0.5). identity = identical / aligned residue "
+    "pairs, gaps not counted, so it reads higher than BLAST's; query_coverage and "
+    "target_coverage = aligned residues / that protein's length. Unrelated proteins of "
+    "similar length still score about 0.3 identity, so read identity with both coverages. "
+    "Coordinates are 1-based with both ends included. Name the genome versions you use."
 )
 
 
@@ -39,6 +45,7 @@ class GeneOrthologsParams(BaseModel):
     )
     genomes: list[str] | None = Field(
         default=None,
+        min_length=1,
         max_length=MAX_GENOMES,
         description="Only place orthologs in these genome versions (as `genome`); "
         "leave out for every genome with a browser build.",
@@ -66,8 +73,16 @@ class PlacedGene(BaseModel):
     end: int
     strand: str
     protein_length: int | None = None
-    identity: float | None = None
-    coverage: float | None = None
+    identity: float | None = Field(
+        default=None,
+        description="Identical / aligned residue pairs, gaps not counted.",
+    )
+    query_coverage: float | None = Field(
+        default=None, description="Aligned residues / the query protein's length."
+    )
+    target_coverage: float | None = Field(
+        default=None, description="Aligned residues / this gene's protein length."
+    )
     browser_url: str | None = None
 
 
@@ -78,6 +93,10 @@ class GeneOrthologsResult(BaseModel):
     complete: bool = True
     genomes_searched: list[str] = []
     placed: list[PlacedGene] = []
+    in_other_genomes: dict[str, list[str]] = Field(
+        default={},
+        description="Orthologs in Bloom genomes left out by `genomes`, by genome version.",
+    )
     not_placed: dict[str, list[str]] = Field(
         default={}, description="Orthologs in no Bloom genome, by species."
     )
@@ -114,15 +133,26 @@ def gene_orthologs(params: GeneOrthologsParams) -> GeneOrthologsResult:
             f"The orthogroup has more than {genome_orthologs.MAX_MEMBERS} genes; the "
             f"first {genome_orthologs.MAX_MEMBERS} are used."
         )
-    builds = genome_reads.ready_builds(reader, _version_ids(params.genomes))
-    result.genomes_searched = [version.label for version, _ in builds]
-    placed = [
+    builds = genome_reads.ready_builds(reader)
+    wanted = _version_ids(params.genomes)
+    searched = [b for b in builds if wanted is None or b[0].id in wanted]
+    result.genomes_searched = [version.label for version, _ in searched]
+    if wanted is not None:
+        _note_unbuilt(wanted, searched, params.genomes, result.notes)
+    found_anywhere = [
         p
         for p in genome_orthologs.place(reader, group.members, builds)
         if not (p.build["id"] == opened.build["id"] and p.gene["gene_id"] == gene_id)
     ]
+    labels = set(result.genomes_searched)
+    placed = [p for p in found_anywhere if p.version.label in labels]
+    for p in found_anywhere:
+        if p.version.label not in labels:
+            result.in_other_genomes.setdefault(p.version.label, []).append(
+                p.gene["gene_id"]
+            )
     result.placed = _aligned(placed, query_protein, opened, result.notes)
-    result.not_placed = _not_placed(reader, group.members, placed, found)
+    result.not_placed = _not_placed(reader, group.members, found_anywhere, found)
     return result
 
 
@@ -161,6 +191,18 @@ def _version_ids(genomes: list[str] | None) -> list[int] | None:
     return [_genome.find_version(name).id for name in dict.fromkeys(genomes)]
 
 
+def _note_unbuilt(
+    wanted: list[int], searched: list, names: list[str], notes: list[str]
+) -> None:
+    """Name each asked-for genome left out for having no ready browser build."""
+    have = {version.id for version, _ in searched}
+    for name, version_id in zip(dict.fromkeys(names), wanted):
+        if version_id not in have:
+            notes.append(
+                f"{name} has no genome browser build, so its genes weren't searched."
+            )
+
+
 def _aligned(
     placed: list[Placed], query: str | None, opened: _genome.Opened, notes: list[str]
 ) -> list[PlacedGene]:
@@ -178,6 +220,7 @@ def _aligned(
             "identity."
         )
     folders = _Folders(opened, notes)
+    cells_left = MAX_ALIGN_CELLS
     out = []
     for index, p in enumerate(placed):
         gene = _placed(p)
@@ -186,11 +229,26 @@ def _aligned(
         if protein:
             gene.protein_length = len(protein.rstrip("*"))
         if query and protein and len(protein) <= MAX_PROTEIN_LENGTH:
-            gene.identity, gene.coverage = genome_orthologs.protein_identity(
-                query, protein
-            )
+            cells = len(query) * len(protein)
+            if cells > cells_left:
+                cells_left = -1
+            else:
+                cells_left -= cells
+                _set_identity(gene, genome_orthologs.protein_identity(query, protein))
         out.append(gene)
+    if cells_left < 0:
+        notes.append(
+            "Some genes have no identity: this call's alignment work reached its limit. "
+            "Narrow it with `genomes`."
+        )
     return out
+
+
+def _set_identity(gene: PlacedGene, found: genome_orthologs.Identity | None) -> None:
+    if found is not None:
+        gene.identity = found.identity
+        gene.query_coverage = found.query_coverage
+        gene.target_coverage = found.target_coverage
 
 
 class _Folders:

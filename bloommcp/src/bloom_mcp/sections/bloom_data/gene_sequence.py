@@ -139,7 +139,11 @@ def gene_sequence(params: GeneSequenceParams) -> GeneSequenceResult:
         )
     elif note := match.note(label):
         result.notes.append(note)
-    result.orthologs = _orthologs.ortholog_lines([row["gene_id"]])[row["gene_id"]]
+    lines = _orthologs.ortholog_lines([row["gene_id"]])
+    if lines is None:
+        result.notes.append(_orthologs.UNREAD)
+    else:
+        result.orthologs = lines[row["gene_id"]]
     if result.kind == "genomic":
         _genomic(opened, row, result)
     elif result.kind == "promoter":

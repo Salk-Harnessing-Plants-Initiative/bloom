@@ -130,7 +130,11 @@ def gene_annotation(params: GeneAnnotationParams) -> GeneAnnotationResult:
             result.annotations.append(_terms(name, gene, f, entry))
     result.not_in_genome = [n for n in asked if n in genes.missing]
     if resolved:
-        result.orthologs = _orthologs.ortholog_lines(resolved)
+        lines = _orthologs.ortholog_lines(resolved)
+        if lines is None:
+            result.notes.append(_orthologs.UNREAD)
+        else:
+            result.orthologs = lines
     if genes.unchecked:
         result.no_terms += genes.unchecked
         result.notes.append(
