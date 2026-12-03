@@ -41,6 +41,24 @@ export function GenomeBrowserView({ loaded, picks }: { loaded: LoadedBrowserConf
   );
   const choices = useMemo(() => genomeChoices(loaded), [loaded]);
   const panelRef = useRef<HTMLDivElement>(null);
+  // While the panel reads, the strip keeps the height it last settled at, so the browser below
+  // doesn't slide up and back under the pointer between genes.
+  const settledHeight = useRef(0);
+  const panelBusy = useRef(false);
+  const [heldHeight, setHeldHeight] = useState<number | null>(null);
+  useEffect(() => {
+    const strip = panelRef.current;
+    if (!strip || typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(() => {
+      if (!panelBusy.current) settledHeight.current = strip.offsetHeight;
+    });
+    watch.observe(strip);
+    return () => watch.disconnect();
+  }, []);
+  const onPanelBusy = useCallback((busy: boolean) => {
+    panelBusy.current = busy;
+    setHeldHeight(busy && settledHeight.current > 0 ? settledHeight.current : null);
+  }, []);
 
   // A gene clicked in the browser below brings its panel back into view when scrolled past.
   useEffect(() => {
@@ -156,12 +174,14 @@ export function GenomeBrowserView({ loaded, picks }: { loaded: LoadedBrowserConf
           role="region"
           aria-label="Clicked gene"
           className="mx-4 max-h-[20rem] overflow-y-auto"
+          style={heldHeight === null ? undefined : { minHeight: heldHeight }}
         >
           <GenomeGenePanel
             selected={selected}
             bloomBuilds={loaded.bloomBuilds}
             datasetIds={datasetIds}
             onDatasetsChange={onDatasetsChange}
+            onBusyChange={onPanelBusy}
           />
         </div>
       )}
