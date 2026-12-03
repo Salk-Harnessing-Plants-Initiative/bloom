@@ -62,12 +62,15 @@ describe("selectedGene", () => {
 });
 
 describe("panelScroll", () => {
-  it("scrolls a panel below the screen's middle up to it", () => {
-    expect(panelScroll(900, 800)).toBe(500);
+  it("scrolls back up to a panel scrolled well past, leaving a little room above it", () => {
+    expect(panelScroll(-300)).toBe(-316);
+    expect(panelScroll(-65)).toBe(-81);
   });
 
-  it("leaves a panel already in the screen's top half where it is", () => {
-    expect(panelScroll(400, 800)).toBe(0);
-    expect(panelScroll(-50, 800)).toBe(0);
+  it("leaves a panel in view, barely scrolled past, or below, where it is", () => {
+    expect(panelScroll(-64)).toBe(0);
+    expect(panelScroll(-0.4)).toBe(0);
+    expect(panelScroll(0)).toBe(0);
+    expect(panelScroll(900)).toBe(0);
   });
 });
