@@ -17,6 +17,7 @@ from .._signals import stop_signals_interrupt
 from ..credentials import DEFAULT_PROFILE
 from . import (
     _cells,
+    _checks,
     _counts,
     _de,
     _format,
@@ -66,6 +67,17 @@ from ._text import visible
               help="The RNA-seq run this load is for, recorded on the dataset so the run is "
                    "linked to it; a dataset started for another run is refused. Set by the "
                    "pipeline.")
+@click.option("--group-attempt", type=click.IntRange(min=1), metavar="ID",
+              help="The combine attempt this load is for, recorded on the dataset so the run "
+                   "group is linked to it; a dataset started for another attempt is refused. "
+                   "Set by the pipeline.")
+@click.option("--origin", type=click.Choice(["hpi", "public"]),
+              help="Where the data came from, shown on the dataset: hpi or public. Recorded "
+                   "with --accession and --citation; a dataset recorded with other values is "
+                   "refused.")
+@click.option("--accession", metavar="ID", help="The public accession, e.g. GSE158761; "
+                                                "needs --origin.")
+@click.option("--citation", metavar="TEXT", help="The paper the data is from; needs --origin.")
 @click.option("--de-key", metavar="KEY",
               help="The uns key holding a one-vs-rest differential expression (scanpy's "
                    "rank_genes_groups, each --annotation cluster against the rest), loaded with "
@@ -128,13 +140,16 @@ def upload(file: Path, profile: str, yes: bool, dry_run: bool, **opts: Any) -> N
         plan = _refused_unsent(lambda: _load.plan(
             writer, opts["name"], species_id, cells, staged.fingerprint, options,
             create=opts["create"], add_labels=opts["add_labels"], species=species,
-            counts=None if genes is None else (file, genes), run_id=opts["run_id"], de=de))
+            counts=None if genes is None else (file, genes), run_id=opts["run_id"], de=de,
+            source=_source(opts), group_attempt=opts["group_attempt"]))
         _show(_summary.describe(summary, file.name, recorded_on=recorded_on))
         _show(_summary.describe_load(cells, _dataset_text(plan, opts, species), genotypes,
                                      tuple(options["facets"] or ()),
                                      units=options["expression_units"],
                                      checked=_genes.parse_expectations(opts["expect_nonzero"]),
                                      counts=_counts_text(plan, opts)))
+        if _source(opts):
+            _show([f"Source: {', '.join(visible(v) for v in _source(opts).values())}"])
         if de is not None and plan.outcome in ("register", "resume"):
             _show([f"Differential expression: {_de.describe(de)}"])
         if dry_run:
@@ -173,6 +188,15 @@ def _options(opts: dict[str, Any]) -> dict[str, Any]:
     if opts["add_labels"] and opts["de_key"]:
         raise click.UsageError("--de-key loads differential expression with a dataset's cells, "
                                "not with --add-labels.")
+    for flag in ("origin", "group_attempt"):
+        if opts["add_labels"] and opts[flag]:
+            raise click.UsageError(f"--{flag.replace('_', '-')} is for loading a dataset, not "
+                                   "--add-labels.")
+    if opts["run_id"] and opts["group_attempt"]:
+        raise click.UsageError("--run-id and --group-attempt name what a load is for; give one.")
+    for flag in ("accession", "citation"):
+        if opts[flag] and not opts["origin"]:
+            raise click.UsageError(f"--{flag} needs --origin (hpi or public).")
     try:
         constructs = _cells.parse_constructs(opts["construct"])
         _genes.parse_expectations(opts["expect_nonzero"])
@@ -188,6 +212,11 @@ def _options(opts: dict[str, Any]) -> dict[str, Any]:
         # Given twice, a column is one label.
         "facets": list(dict.fromkeys(opts["facet"])) or None,
     }
+
+
+def _source(opts: dict[str, Any]) -> dict[str, str] | None:
+    """The origin, accession and citation given, as the dataset records them."""
+    return {key: opts[key] for key in _checks.SOURCE_VALUES if opts[key]} or None
 
 
 def _interactive() -> bool:
@@ -315,7 +344,8 @@ def _write(writer, opts, species_id: int, species: str, cells: dict, fingerprint
                     writer, name, species_id, cells, fingerprint, options,
                     create=opts["create"], species=species, normalization=normalization,
                     counts=counts, track=_progress.track, unchanged=unchanged,
-                    run_id=opts["run_id"], de=de)
+                    run_id=opts["run_id"], de=de, source=_source(opts),
+                    group_attempt=opts["group_attempt"])
     except _writer.LoadError as exc:
         raise click.ClickException(
             f"the file is stored, but loading it stopped: {visible(str(exc))}") from exc

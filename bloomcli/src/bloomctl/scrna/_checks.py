@@ -26,6 +26,13 @@ LATER_TABLES = (
 # Where a dataset records the RNA-seq run that loads it (--run-id), so the run is linked to it.
 RUN_ID_KEY = "rnaseq_run_id"
 
+# Where a dataset records the combine attempt that loads it (--group-attempt).
+GROUP_ATTEMPT_KEY = "rnaseq_group_attempt"
+
+# Where a dataset records where its data came from, and the values a load may give.
+SOURCE_KEY = "source"
+SOURCE_VALUES = ("origin", "accession", "citation")
+
 # The option each recorded load option came from, for messages.
 FLAGS = {
     "annotation": "--annotation", "sample_column": "--sample-column", "umap_key": "--umap-key",
@@ -272,3 +279,36 @@ def check_run(found: dict, run_id: int | None) -> None:
             f"dataset {found['id']} ({visible(found.get('name') or '')!r}) was started {started}, "
             f"not run {run_id}. {taken(found)}"
         )
+
+
+def check_group_attempt(found: dict, attempt: int | None) -> None:
+    """For a load made for a combine attempt, refuse a dataset another attempt, or a person,
+    started."""
+    if attempt is None:
+        return
+    recorded = (found.get("metadata") or {}).get(GROUP_ATTEMPT_KEY)
+    if recorded != attempt:
+        started = (f"for combine attempt {recorded}" if recorded is not None
+                   else "outside a combine attempt")
+        raise LoadError(
+            f"dataset {found['id']} ({visible(found.get('name') or '')!r}) was started {started}, "
+            f"not combine attempt {attempt}. {taken(found)}"
+        )
+
+
+def check_source(found: dict, source: dict | None) -> None:
+    """Refuse a load whose given origin, accession or citation differ from the dataset's."""
+    if not source:
+        return
+    recorded = (found.get("metadata") or {}).get(SOURCE_KEY) or {}
+    differs = [f"{key} {_quoted(recorded.get(key))}, not {_quoted(value)}"
+               for key, value in source.items() if recorded.get(key) != value]
+    if differs:
+        raise LoadError(
+            f"dataset {found['id']} ({visible(found.get('name') or '')!r}) records "
+            f"{'; '.join(differs)}. {taken(found)}"
+        )
+
+
+def _quoted(value) -> str:
+    return "none" if value is None else repr(visible(str(value)))

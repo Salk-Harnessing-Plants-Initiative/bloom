@@ -8,6 +8,17 @@ and this project uses [PEP 440](https://peps.python.org/pep-0440/) versioning
 
 ## [Unreleased]
 
+### Added
+
+- `scrna hdf5 upload --origin hpi|public [--accession ID] [--citation TEXT]` records where a
+  dataset's data came from in `metadata.source`, so the dataset list shows "Public" for a
+  public study. A load that would continue a dataset recorded with other values is refused.
+- `scrna hdf5 upload --group-attempt ID` records the combine attempt a run group's dataset is
+  loaded for, and refuses a dataset another attempt started. Set by the pipeline.
+- `scrna hdf5 download <dataset> --sample LIBRARY` writes one library's cells from a combined
+  dataset, with the clusters and UMAP of the whole dataset, after checking the stored file's
+  fingerprint.
+
 ## [0.1.0a21] - 2026-12-01 — download one wave; load genotype DE
 
 ### Added
