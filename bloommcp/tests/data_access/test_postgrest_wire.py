@@ -112,6 +112,20 @@ def test_case_insensitive_equals_and_prefix_are_anchored_and_escaped():
     assert params["gene_id"] == r"imatch.^AT4G28110\."
 
 
+def test_a_prefix_list_is_one_anchored_escaped_alternation():
+    reader, sent = _reader(httpx.Response(200, json=[]))
+    reader.select(
+        "genes",
+        ["gene_id"],
+        [Filter("gene_id", "istarts_with_any", ["AT4G28110.", "AT1G01010."])],
+        [Sort("gene_id")],
+        10,
+        0,
+    )
+    params = dict(_params(sent[0]))
+    assert params["gene_id"] == r"imatch.^(AT4G28110\.|AT1G01010\.)"
+
+
 @pytest.mark.parametrize(("exact", "mode"), [(True, "exact"), (False, "planned")])
 def test_a_count_reads_the_total_from_content_range(exact, mode):
     reader, sent = _reader(

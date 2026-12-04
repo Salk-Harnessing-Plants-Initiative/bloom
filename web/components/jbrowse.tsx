@@ -203,7 +203,7 @@ function JBrowse({ loaded, picks, onSession, onChange, onDefaultOpened, onSelect
   }
 
   return (
-    <div className="p-4">
+    <div className="bloom-jbrowse isolate p-4">
       {launchError && <p className="pb-2 text-sm text-red-700">{launchError}</p>}
       <JBrowseApp viewState={viewState} />
     </div>

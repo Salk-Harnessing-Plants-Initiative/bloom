@@ -30,7 +30,7 @@ let browser: BrowserProps;
 vi.mock("@/components/jbrowse-client", () => ({
   default: (props: BrowserProps) => {
     browser = props;
-    return null;
+    return <div data-testid="jbrowse" />;
   },
 }));
 
@@ -46,24 +46,25 @@ type PanelProps = {
   selected: { assembly: string; gene: string } | null;
   datasetIds: number[];
   onDatasetsChange: (ids: number[]) => void;
+  onBusyChange: (busy: boolean) => void;
 };
 let panel: PanelProps | undefined;
 vi.mock("@/components/genome-gene-panel", () => ({
   GenomeGenePanel: (props: PanelProps) => {
     panel = props;
-    return null;
+    return <div data-testid="gene-panel" />;
   },
 }));
 vi.mock("@/components/genome-picker", () => ({
   GenomePicker: (props: PickerProps) => {
     picker = props;
-    return null;
+    return <div data-testid="genome-picker" />;
   },
 }));
 vi.mock("@/components/genome-gene-search", () => ({
   GenomeGeneSearch: (props: SearchProps) => {
     search = props;
-    return null;
+    return <div data-testid="gene-search" />;
   },
 }));
 
@@ -91,14 +92,58 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("GenomeBrowserView", () => {
-  it("offers no gene search when Bloom holds no browsable genome", () => {
+  it("offers no gene search or gene panel when Bloom holds no browsable genome", () => {
     cleanup();
     search = undefined;
+    panel = undefined;
     render(<GenomeBrowserView loaded={{ ...loaded, bloomGenomes: [], bloomBuilds: {} }} picks={null} />);
     expect(search).toBeUndefined();
+    expect(panel).toBeUndefined();
+    expect(screen.queryByRole("region", { name: "Clicked gene" })).toBeNull();
+  });
+
+  it("holds the strip at its settled height while the panel reads, then lets it follow its content", () => {
+    let resized = () => {};
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          resized = callback;
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    let height = 300;
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(() => height);
+    cleanup();
+    render(<GenomeBrowserView loaded={loaded} picks={null} />);
+    const strip = screen.getByRole("region", { name: "Clicked gene" });
+
+    resized(); // settled at 300
+    act(() => panel!.onBusyChange(true));
+    expect(strip.style.minHeight).toBe("300px");
+    height = 120;
+    resized(); // shrinks while busy: not taken as settled
+    act(() => panel!.onBusyChange(false));
+    expect(strip.style.minHeight).toBe("");
+    act(() => panel!.onBusyChange(true));
+    expect(strip.style.minHeight).toBe("300px");
+  });
+
+  it("puts the genome and search on one line, then the clicked gene, then the browser", () => {
+    const toolbar = screen.getByTestId("gene-search").parentElement!;
+    expect(toolbar.contains(screen.getByTestId("genome-picker"))).toBe(true);
+    const strip = screen.getByRole("region", { name: "Clicked gene" });
+    expect(strip.contains(screen.getByTestId("gene-panel"))).toBe(true);
+    expect(strip.className).toMatch(/overflow-y-auto/);
+    const after = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(after(toolbar, strip)).toBe(true);
+    expect(after(strip, screen.getByTestId("jbrowse"))).toBe(true);
   });
 
   it("searches the genomes open in JBrowse, kept up as its views change", () => {
@@ -266,6 +311,30 @@ describe("GenomeBrowserView", () => {
         browser.onSelect();
       });
       expect(panel?.selected).toBeNull();
+    });
+
+    it("scrolls back up to the panel when a gene is clicked with the panel scrolled past", () => {
+      const scrollBy = vi.fn();
+      vi.stubGlobal("scrollBy", scrollBy);
+      const box = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ top: -300 } as DOMRect);
+      act(() => browser.onSession(clicked("G1")));
+      act(() => browser.onSelect());
+      expect(scrollBy).toHaveBeenCalledWith({ top: -316, behavior: "smooth" });
+    });
+
+    it("leaves the page where it is when the panel is in view, or the selection clears", () => {
+      const scrollBy = vi.fn();
+      vi.stubGlobal("scrollBy", scrollBy);
+      const box = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ top: 120 } as DOMRect);
+      const s = clicked("G1");
+      act(() => browser.onSession(s));
+      act(() => browser.onSelect());
+      box.mockReturnValue({ top: -300 } as DOMRect);
+      act(() => {
+        (s as { selection?: unknown }).selection = undefined;
+        browser.onSelect();
+      });
+      expect(scrollBy).not.toHaveBeenCalled();
     });
 
     it("drops the gene once its genome's views are closed", () => {

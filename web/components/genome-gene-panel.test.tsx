@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-/** The panel under the genome browser: what it shows for a selected gene, and the dataset choice. */
+/** The gene strip above the genome browser: what it shows for a selected gene, and the dataset choice. */
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 
 import { GenomeGenePanel } from "@/components/genome-gene-panel";
@@ -76,14 +76,32 @@ describe("GenomeGenePanel", () => {
     expect(screen.getByText(/Click a gene in a Bloom genome/)).toBeTruthy();
   });
 
-  it("shows nothing for a feature that is not one of the build's genes", async () => {
+  it("keeps its frame, saying so, for a feature that is not one of the build's genes or a failed lookup", async () => {
     setUp();
     readBrowserGene.mockResolvedValue(null);
-    const { container } = render(
-      <GenomeGenePanel selected={SELECTED} bloomBuilds={BUILDS} datasetIds={[]} onDatasetsChange={vi.fn()} />,
-    );
-    await vi.waitFor(() => expect(readBrowserGene).toHaveBeenCalled());
-    await vi.waitFor(() => expect(container.textContent).toBe(""));
+    show();
+    expect(await screen.findByText("AT1G01010 is not one of Bloom's genes in athaliana.col-0.hpiv02 v1.")).toBeTruthy();
+
+    cleanup();
+    readBrowserGene.mockRejectedValue(new Error("The gene could not be looked up."));
+    show();
+    const failed = await screen.findByText("The gene could not be looked up.");
+    expect(failed.className).toMatch(/min-h-\[9rem\]/);
+    expect(failed.className).toMatch(/text-red-700/);
+  });
+
+  it("says it is busy from the click until every shown dataset is read, then that it is done", async () => {
+    setUp();
+    const late = Promise.withResolvers<unknown>();
+    datasetExpression.mockReturnValue(late.promise);
+    const onBusyChange = vi.fn();
+    show({ onBusyChange });
+    expect(onBusyChange).toHaveBeenLastCalledWith(true);
+    await screen.findByText("Reading expression…");
+    expect(onBusyChange).toHaveBeenLastCalledWith(true);
+    late.resolve(ROWS);
+    await screen.findByText("25.0%");
+    expect(onBusyChange).toHaveBeenLastCalledWith(false);
   });
 
   it("shows the newest dataset's table per cluster, with its UMAP link, orthologs and candidate status", async () => {
@@ -99,6 +117,57 @@ describe("GenomeGenePanel", () => {
     expect(screen.getByRole("link", { name: "Orthologs" }).getAttribute("href")).toBe("/app/orthofinder?search=AT1G01010");
     expect(screen.getByText("Not an HPI gene candidate.")).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Genes page" })).toBeNull();
+  });
+
+  it("lists clusters in numeric order, cells in no cluster last, each value under its own cluster", async () => {
+    setUp();
+    // Each cluster has its own numbers, given out of order, so a row out of step with the header shows.
+    const row = (cluster_id: string | null, ordinal: number | null, cells: number, share: number, mean: number) => ({
+      ordinal,
+      cluster_id,
+      name: cluster_id,
+      cells,
+      expressing: Math.round(cells * share),
+      share,
+      mean,
+    });
+    datasetExpression.mockResolvedValue({
+      ...ROWS,
+      rows: [
+        row("c10", 2, 30, 0.3, 0.03),
+        row(null, null, 4, 0, 0),
+        row("c0", 0, 10, 0.1, 0.01),
+        row("c2", 3, 20, 0.2, 0.02),
+        row("c1", 1, 11, 0.11, 0.011),
+      ],
+    });
+    show();
+    await screen.findByText("c10");
+    const [corner, ...clusters] = screen.getAllByRole("columnheader").map((c) => c.textContent);
+    expect(corner).toBe("Cluster");
+    expect(clusters).toEqual(["c0", "c1", "c2", "c10", "No cluster"]);
+    const values = (label: RegExp) =>
+      Array.from(screen.getByRole("rowheader", { name: label }).parentElement!.querySelectorAll("td")).map((td) => td.textContent);
+    expect(values(/^Cells$/)).toEqual(["10", "11", "20", "30", "4"]);
+    expect(values(/^% expressing$/)).toEqual(["10.0%", "11.0%", "20.0%", "30.0%", "0.0%"]);
+    expect(values(/^Mean/)).toEqual(["0.010", "0.011", "0.020", "0.030", "0.000"]);
+    expect(screen.getByText("4 clusters")).toBeTruthy(); // cells in no cluster are not a cluster
+    // The label column stays put with an edge drawn as a shadow, which scrolls with it (a border may not).
+    for (const label of [screen.getByRole("columnheader", { name: "Cluster" }), screen.getByRole("rowheader", { name: "Cells" })]) {
+      expect(label.className).toMatch(/sticky left-0/);
+      expect(label.className).toMatch(/shadow-\[1px_0_0_/);
+    }
+    expect(screen.getByRole("heading", { level: 2 }).parentElement!.className).toMatch(/sticky top-0/);
+  });
+
+  it("gives a dataset without the gene one line with its name, and no table", async () => {
+    setUp();
+    datasetExpression.mockResolvedValue({ status: "no counts", message: "AT1G01010 is not among this dataset's genes." });
+    show();
+    const note = await screen.findByText("AT1G01010 is not among this dataset's genes.");
+    expect(note.parentElement!.querySelector("h3")?.textContent).toBe("Dataset 16");
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.queryByRole("link", { name: "UMAP" })).toBeNull();
   });
 
   it("shows a candidate's status, linked to the Genes page", async () => {
@@ -124,6 +193,25 @@ describe("GenomeGenePanel", () => {
     show({ datasetIds: [16, 15] });
     expect(await screen.findByText("Its count file is not valid JSON.")).toBeTruthy();
     expect(await screen.findByText("0 · Cortex")).toBeTruthy();
+  });
+
+  it("brings a dataset just added into view once its table is read", async () => {
+    setUp();
+    const scrollIntoView = vi.fn();
+    const before = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scrollIntoView;
+    onTestFinished(() => {
+      Element.prototype.scrollIntoView = before;
+    });
+    const props = { selected: SELECTED, bloomBuilds: BUILDS, onDatasetsChange: vi.fn() };
+    const { rerender } = render(<GenomeGenePanel datasetIds={[16]} {...props} />);
+    await screen.findByLabelText("Single-cell dataset");
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    expect(props.onDatasetsChange).toHaveBeenLastCalledWith([16, 15]);
+    rerender(<GenomeGenePanel datasetIds={[16, 15]} {...props} />);
+    await screen.findByRole("heading", { name: "Dataset 15" });
+    await vi.waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1));
+    expect(scrollIntoView.mock.contexts[0]).toBe(screen.getByRole("heading", { name: "Dataset 15" }).closest("div.rounded"));
   });
 
   it("switches and adds datasets through the picker, and refuses a fifth", async () => {
@@ -209,7 +297,7 @@ describe("GenomeGenePanel", () => {
     await vi.waitFor(() => expect(datasetExpression).toHaveBeenCalledTimes(2));
     await new Promise((r) => setTimeout(r, 0));
     expect(screen.queryByText("0 · Cortex")).toBeNull();
-    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("AT2G01010");
+    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("AT2G01010 · athaliana.col-0.hpiv02 v1");
     expect(screen.getByRole("link", { name: "UMAP" }).getAttribute("href")).toBe("/app/expression/2/16?gene=AT2G01010");
   });
 

@@ -23,6 +23,7 @@ RUN addgroup --system bloom && adduser --system --ingroup bloom bloom \
                 /app/data/TRAITS_DIR \
                 /app/data/PLOTS_DIR \
                 /app/data/ANALYSIS_OUTPUT \
+                /app/data/GENOME_CACHE \
     && chown -R bloom:bloom /opt/venv /app
 
 WORKDIR /app

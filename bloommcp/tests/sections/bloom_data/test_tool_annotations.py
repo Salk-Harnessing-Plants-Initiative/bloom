@@ -17,6 +17,11 @@ def test_every_data_tool_is_marked_read_only():
         "bloom_data_scrna_de",
         "bloom_data_gene_expression",
         "bloom_data_scrna_gene_cells",
+        "bloom_data_genome_region",
+        "bloom_data_gene_sequence",
+        "bloom_data_gene_annotation",
+        "bloom_data_read_json",
+        "bloom_data_gene_orthologs",
     ]
     for name in names:
         hints = tools[name].annotations

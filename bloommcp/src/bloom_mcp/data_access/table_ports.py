@@ -15,8 +15,8 @@ from typing import Any, Literal, Protocol
 # `is_null` takes true (is null) or false (is not null).
 FilterOp = Literal["eq", "neq", "gt", "gte", "lt", "lte", "in", "contains", "is_null"]
 # Only for bloommcp's own reads, not offered to Claude: case-insensitive whole-value and
-# prefix matches.
-InternalOp = Literal["iequals", "istarts_with"]
+# prefix matches; istarts_with_any takes a list of prefixes.
+InternalOp = Literal["iequals", "istarts_with", "istarts_with_any"]
 
 # bloom_agent's statement_timeout: the database cancels a longer query.
 STATEMENT_TIMEOUT_SECONDS = 15
