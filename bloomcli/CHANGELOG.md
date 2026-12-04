@@ -20,12 +20,12 @@ and this project uses [PEP 440](https://peps.python.org/pep-0440/) versioning
 - `scrna hdf5 download <dataset> --sample LIBRARY` writes one library's cells from a combined
   dataset, with the clusters and UMAP of the whole dataset and without the neighbour graph,
   after checking the stored file's fingerprint. A library Bloom doesn't hold is refused before
-  the download. It reads only that library's rows, and refuses a file that keeps data in other
+  the download; if Bloom can't check in time, the downloaded file is checked instead. It reads only that library's rows, and refuses a file that keeps data in other
   files.
 
 ### Changed
 
-- bloomctl needs anndata 0.11 or later.
+- bloomctl needs anndata 0.12.10 or later and h5py 3.11 or later.
 
 ## [0.1.0a21] - 2026-12-01 — download one wave; load genotype DE
 

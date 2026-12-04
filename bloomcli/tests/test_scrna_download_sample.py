@@ -279,6 +279,39 @@ def test_cells_that_record_no_library_leave_the_check_to_the_file(tmp_path, env,
     assert result.exit_code == 0, result.output
 
 
+def _cells_fail(env, code):
+    from postgrest import APIError
+    env["client"].fail(lambda op, table, payload: table == "scrna_cells",
+                       APIError({"message": "boom", "code": code, "details": None,
+                                 "hint": None}), times=2)
+
+
+def test_a_check_bloom_cannot_finish_in_time_is_left_to_the_file(tmp_path, env, stored):
+    _cells(env, "rep1", "rep10")
+    _cells_fail(env, "57014")
+    out = tmp_path / "rep1.h5ad"
+    result = _run("download", "31", "--sample", "rep1", "--out", str(out))
+    assert result.exit_code == 0, result.output
+    assert "took too long" in result.output
+    assert ad.read_h5ad(out).n_obs == 2
+
+
+def test_a_library_missing_from_the_file_is_still_refused_after_a_slow_check(
+        tmp_path, env, stored):
+    _cells_fail(env, "57014")
+    result = _run("download", "31", "--sample", "rep2", "--out", str(tmp_path / "x.h5ad"))
+    assert result.exit_code == 1
+    assert "holds no library 'rep2'" in result.output
+
+
+def test_any_other_failure_of_the_check_stops_the_download(tmp_path, env, storage, stored):
+    _cells_fail(env, "42501")
+    result = _run("download", "31", "--sample", "rep1", "--out", str(tmp_path / "x.h5ad"))
+    assert result.exit_code == 1
+    assert "Could not read cells from Bloom" in result.output
+    assert storage.requests == []
+
+
 def test_a_sample_needs_a_dataset(tmp_path, env):
     result = _run("download", "--checksum", "a" * 64, "--sample", "rep1")
     assert result.exit_code == 2

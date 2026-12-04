@@ -16,6 +16,9 @@ from ..credentials import DEFAULT_PROFILE
 from . import _object, _session, _subset, _transfer
 from ._text import visible
 
+# Postgres's code for a statement cancelled by its time limit.
+STATEMENT_TIMEOUT = "57014"
+
 
 @click.command(name="download")
 @click.argument("dataset", required=False)
@@ -187,9 +190,20 @@ def _resolve(client: Any, value: str) -> dict[str, Any]:
 def _may_hold(client: Any, dataset_id: int, sample: str) -> bool:
     """Whether Bloom's cells of the dataset may hold this library, checked before the download.
 
-    False only when its cells record libraries and none is this one; cells that record none
-    leave the question to the file.
+    False only when its cells record libraries and none is this one. Cells that record none,
+    or a check the database stops for time on a large dataset, leave it to the file.
     """
+    try:
+        return _cells_may_hold(client, dataset_id, sample)
+    except click.ClickException as exc:
+        if getattr(exc.__cause__, "code", None) != STATEMENT_TIMEOUT:
+            raise
+    click.echo(f"Bloom took too long to check for library {visible(sample)!r}; the downloaded "
+               "file is checked instead.", err=True)
+    return True
+
+
+def _cells_may_hold(client: Any, dataset_id: int, sample: str) -> bool:
     from .._postgrest import queried
 
     forms = sorted({sample, *(unicodedata.normalize(f, sample) for f in ("NFC", "NFD"))})

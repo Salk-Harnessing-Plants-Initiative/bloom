@@ -131,12 +131,12 @@ test = [
 
 [package.metadata]
 requires-dist = [
-    { name = "anndata", specifier = ">=0.11" },
+    { name = "anndata", specifier = ">=0.12.10" },
     { name = "click", specifier = ">=8.2" },
     { name = "cryptography", specifier = ">=50.0.0" },
     { name = "h2", specifier = ">=4.4.1" },
-    { name = "h5py", specifier = ">=3.10" },
-    { name = "h5py", marker = "extra == 'test'", specifier = ">=3.10" },
+    { name = "h5py", specifier = ">=3.11" },
+    { name = "h5py", marker = "extra == 'test'", specifier = ">=3.11" },
     { name = "httpx", specifier = ">=0.27,<1.0" },
     { name = "numpy", specifier = ">=1.26" },
     { name = "numpy", marker = "extra == 'test'", specifier = ">=1.26" },
