@@ -10,7 +10,7 @@ from bloom_mcp.contract import as_mcp_tool
 from bloom_mcp.data_access import genome_files, genome_reads
 from bloom_mcp.tools import _ports
 
-from . import _genome
+from . import _genome, _orthologs
 from ._common import fix_request, logs_call, reports_read_errors
 
 MAX_GENOMIC_BASES = 50_000
@@ -75,6 +75,7 @@ class GeneSequenceResult(BaseModel):
         description="Several genes matched: pick one by gene_id and ask again.",
     )
     notes: list[str] = []
+    orthologs: _orthologs.OrthologsOut | None = None
     browser_url: str | None = None
     note: str = NOTE
 
@@ -138,6 +139,11 @@ def gene_sequence(params: GeneSequenceParams) -> GeneSequenceResult:
         )
     elif note := match.note(label):
         result.notes.append(note)
+    lines = _orthologs.ortholog_lines([row["gene_id"]])
+    if lines is None:
+        result.notes.append(_orthologs.UNREAD)
+    else:
+        result.orthologs = lines[row["gene_id"]]
     if result.kind == "genomic":
         _genomic(opened, row, result)
     elif result.kind == "promoter":
@@ -185,50 +191,35 @@ def _genomic(
 def _coding(
     opened: _genome.Opened, row: dict[str, Any], kind: str, out: GeneSequenceResult
 ) -> None:
-    contig, start, end = row["contig"], row["gene_start"], row["gene_end"]
-    if end - start + 1 > MAX_CODING_SPAN:
+    span = row["gene_end"] - row["gene_start"] + 1
+    if span > MAX_CODING_SPAN:
         raise fix_request(
-            f"{row['gene_id']} in {opened.version.label} spans {end - start + 1:,} "
+            f"{row['gene_id']} in {opened.version.label} spans {span:,} "
             f"bases; at most {MAX_CODING_SPAN:,} are read to join its CDS.",
             "Read its CDS parts with genome_region and features only.",
         )
-    parts = genome_files.features(opened.folder, contig, start, end)
-    transcripts = [t for t in genome_files.transcripts(parts, row["gene_id"]) if t.cds]
+    found = genome_files.codings(opened.folder, row)
     if out.transcript is not None:
-        transcripts = [t for t in transcripts if t.id.lower() == out.transcript.lower()]
-    if not transcripts:
+        found = [c for c in found if c.transcript.lower() == out.transcript.lower()]
+    if not found:
         named = out.transcript or row["gene_id"]
         out.notes.append(
             f"{named} has no CDS lines in {opened.version.label}'s annotation."
         )
         return
-    if len(transcripts) > MAX_TRANSCRIPTS:
-        out.notes.append(
-            f"Showing {MAX_TRANSCRIPTS} of {len(transcripts)} transcripts."
-        )
-    span = genome_files.sequence(opened.folder, contig, start, end)
-    for transcript in transcripts[:MAX_TRANSCRIPTS]:
-        if not genome_files.one_strand(transcript):
+    if len(found) > MAX_TRANSCRIPTS:
+        out.notes.append(f"Showing {MAX_TRANSCRIPTS} of {len(found)} transcripts.")
+    for coding in found[:MAX_TRANSCRIPTS]:
+        if not coding.joined:
             out.notes.append(
-                f"{transcript.id}'s parts are on different strands (trans-spliced), so "
-                "its CDS isn't joined; read the parts with genome_region."
+                f"{coding.transcript}'s parts are on different strands (trans-spliced), "
+                "so its CDS isn't joined; read the parts with genome_region."
             )
             continue
-        joined = "".join(
-            span[p.start - start : p.end - start + 1] for p in transcript.cds
+        text = coding.protein if kind == "protein" else coding.cds
+        out.sequences.append(
+            _seq(coding.transcript, text, coding.problems, coding.phase)
         )
-        phase = genome_files.start_phase(transcript)
-        cds = genome_files.stranded(joined, transcript.strand).upper()
-        protein = genome_files.translate(cds[phase:])
-        problems = genome_files.cds_problems(cds[phase:], protein)
-        if phase:
-            problems.insert(
-                0,
-                f"starts mid-codon (phase {phase}): the protein is read from base "
-                f"{phase + 1}; the gene model is likely partial",
-            )
-        text = protein if kind == "protein" else cds
-        out.sequences.append(_seq(transcript.id, text, problems, phase))
 
 
 def _promoter(

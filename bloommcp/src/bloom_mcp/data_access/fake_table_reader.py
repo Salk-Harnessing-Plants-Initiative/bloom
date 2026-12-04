@@ -32,6 +32,8 @@ def _matches(row: dict[str, Any], f: Filter) -> bool:
         return str(value).lower() == str(f.value).lower()
     if f.op == "istarts_with":
         return str(value).lower().startswith(str(f.value).lower())
+    if f.op == "istarts_with_any":
+        return any(str(value).lower().startswith(str(v).lower()) for v in f.value)
     if f.op == "in":
         return value in f.value
     target = _number(f.value)
