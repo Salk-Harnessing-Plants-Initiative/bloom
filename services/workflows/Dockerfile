@@ -14,8 +14,11 @@ COPY --from=ffmpeg /ffmpeg /usr/local/bin/ffmpeg
 
 RUN pip install --no-cache-dir uv
 
-COPY pyproject.toml ./
-RUN uv pip install --system --no-cache .
+# Install the versions uv.lock pins, so an upstream release never changes the image unreviewed.
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+COPY pyproject.toml uv.lock ./
+RUN uv export --frozen --no-dev --no-emit-project \
+    | uv pip install --system --no-cache --require-hashes -r /dev/stdin
 
 COPY . .
 
