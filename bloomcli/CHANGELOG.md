@@ -8,6 +8,25 @@ and this project uses [PEP 440](https://peps.python.org/pep-0440/) versioning
 
 ## [Unreleased]
 
+### Added
+
+- `scrna hdf5 upload --origin hpi|public [--accession ID] [--citation TEXT]` records where a
+  dataset's data came from in `metadata.source`, so the dataset list shows "Public" for a
+  public study; `public` needs `--accession` or `--citation`. The source is recorded when the
+  dataset is registered, and a load that would continue a dataset recorded with other values is
+  refused.
+- `scrna hdf5 upload --group-attempt ID` records the combine attempt a run group's dataset is
+  loaded for, and refuses a dataset another attempt started. Set by the pipeline.
+- `scrna hdf5 download <dataset> --sample LIBRARY` writes one library's cells from a combined
+  dataset, with the clusters and UMAP of the whole dataset and without the neighbour graph,
+  after checking the stored file's fingerprint. A library Bloom doesn't hold is refused before
+  the download; if Bloom can't check in time, the downloaded file is checked instead. It reads only that library's rows, and refuses a file that keeps data in other
+  files.
+
+### Changed
+
+- bloomctl needs anndata 0.12.10 or later and h5py 3.11 or later.
+
 ## [0.1.0a21] - 2026-12-01 — download one wave; load genotype DE
 
 ### Added
