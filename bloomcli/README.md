@@ -808,9 +808,10 @@ loaded with) is exactly `LIBRARY`, after the stored file's fingerprint is checke
 cells' rows are read, so it needs memory for that library alone. The cells keep the clusters,
 UMAP and differential expression of the whole dataset; the neighbour graph is removed, so run
 neighbours again before clustering them on their own. `uns['bloom_subset']` records the
-dataset, its fingerprint, the sample column and the library. It writes nothing for a library
-the dataset doesn't hold, naming those it does, refuses a file that keeps data in other files,
-and never replaces an existing file.
+dataset, its fingerprint, the sample column and the library. A library Bloom's cells don't
+hold is refused before anything is downloaded; one the file doesn't hold writes nothing and
+names those it does. It refuses a file that keeps data in other files, and never replaces an
+existing file.
 
 `--de-key KEY` loads a differential expression stored in the file with the dataset: each
 `--annotation` cluster against the rest, as scanpy's `sc.tl.rank_genes_groups(adata,

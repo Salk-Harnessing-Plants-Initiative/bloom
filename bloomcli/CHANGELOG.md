@@ -19,8 +19,9 @@ and this project uses [PEP 440](https://peps.python.org/pep-0440/) versioning
   loaded for, and refuses a dataset another attempt started. Set by the pipeline.
 - `scrna hdf5 download <dataset> --sample LIBRARY` writes one library's cells from a combined
   dataset, with the clusters and UMAP of the whole dataset and without the neighbour graph,
-  after checking the stored file's fingerprint. It reads only that library's rows, and refuses
-  a file that keeps data in other files.
+  after checking the stored file's fingerprint. A library Bloom doesn't hold is refused before
+  the download. It reads only that library's rows, and refuses a file that keeps data in other
+  files.
 
 ### Changed
 

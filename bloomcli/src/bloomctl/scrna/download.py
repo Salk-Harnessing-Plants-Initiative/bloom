@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import unicodedata
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -64,6 +65,11 @@ def download(dataset: str | None, fingerprint: str | None, out: Path | None,
                 f"{label} records no source file fingerprint, so there is no file to download."
             )
         default_name = f"{_file_name(row['name'])}.h5ad"
+        if sample is not None and not _may_hold(conn.client, row["id"], sample):
+            raise click.ClickException(
+                f"{label} has no cell of library {visible(sample)!r} in Bloom. Nothing was "
+                "downloaded."
+            )
         if sample is not None:
             default_name = f"{_file_name(row['name'])}_{_file_name(sample)}.h5ad"
     else:
@@ -176,6 +182,26 @@ def _resolve(client: Any, value: str) -> dict[str, Any]:
             f"More than one dataset is named {value!r} (ids {ids}); pass the id instead."
         )
     return rows[0]
+
+
+def _may_hold(client: Any, dataset_id: int, sample: str) -> bool:
+    """Whether Bloom's cells of the dataset may hold this library, checked before the download.
+
+    False only when its cells record libraries and none is this one; cells that record none
+    leave the question to the file.
+    """
+    from .._postgrest import queried
+
+    forms = sorted({sample, *(unicodedata.normalize(f, sample) for f in ("NFC", "NFD"))})
+
+    def one(query) -> list[dict[str, Any]]:
+        return queried("cells", lambda: query(
+            client.table("scrna_cells").select("replicate").eq("dataset_id", dataset_id)
+        ).limit(1).execute().data) or []
+
+    if one(lambda q: q.in_("replicate", forms)):
+        return True
+    return not any(r.get("replicate") is not None for r in one(lambda q: q))
 
 
 def _file_name(name: str) -> str:

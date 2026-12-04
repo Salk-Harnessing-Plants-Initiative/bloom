@@ -241,6 +241,44 @@ def test_a_corrupted_object_is_refused_before_subsetting(tmp_path, stored, stora
     assert list(tmp_path.glob("*rep1.h5ad*")) == []
 
 
+def _cells(env, *libraries):
+    env["client"].tables["scrna_cells"] = [
+        {"id": i, "dataset_id": 31, "replicate": name} for i, name in enumerate(libraries)]
+
+
+def test_a_library_bloom_does_not_hold_is_refused_before_downloading(tmp_path, env, storage,
+                                                                      stored):
+    _cells(env, "rep1", "rep10")
+    result = _run("download", "31", "--sample", "rep2", "--out", str(tmp_path / "x.h5ad"))
+    assert result.exit_code == 1
+    assert "no cell of library 'rep2'" in result.output
+    assert "Nothing was downloaded" in result.output
+    assert storage.requests == []
+
+
+def test_a_library_bloom_holds_is_downloaded(tmp_path, env, stored):
+    _cells(env, "rep1", "rep10")
+    out = tmp_path / "rep1.h5ad"
+    result = _run("download", "31", "--sample", "rep1", "--out", str(out))
+    assert result.exit_code == 0, result.output
+    assert ad.read_h5ad(out).n_obs == 2
+
+
+def test_an_accent_typed_another_way_is_found_in_bloom(tmp_path, env, storage):
+    fingerprint = _stored(storage, tmp_path, samples=["Re\u0301plica"] * 2 + ["2"] * 2)
+    env["client"] = FakeClient([{**ROW, "source_checksum": fingerprint}])
+    _cells(env, "Re\u0301plica", "2")
+    result = _run("download", "31", "--sample", "R\u00e9plica", "--out", str(tmp_path / "r.h5ad"))
+    assert result.exit_code == 0, result.output
+
+
+def test_cells_that_record_no_library_leave_the_check_to_the_file(tmp_path, env, stored):
+    _cells(env, None, None)
+    out = tmp_path / "rep1.h5ad"
+    result = _run("download", "31", "--sample", "rep1", "--out", str(out))
+    assert result.exit_code == 0, result.output
+
+
 def test_a_sample_needs_a_dataset(tmp_path, env):
     result = _run("download", "--checksum", "a" * 64, "--sample", "rep1")
     assert result.exit_code == 2
