@@ -21,6 +21,7 @@ def test_every_data_tool_is_marked_read_only():
         "bloom_data_gene_sequence",
         "bloom_data_gene_annotation",
         "bloom_data_read_json",
+        "bloom_data_gene_orthologs",
     ]
     for name in names:
         hints = tools[name].annotations

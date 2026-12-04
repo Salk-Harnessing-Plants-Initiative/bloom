@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 from urllib.parse import unquote
 
 import pysam
@@ -168,3 +169,47 @@ def cds_problems(cds: str, protein: str) -> list[str]:
     if not protein.endswith("*"):
         problems.append("does not end with a stop codon")
     return problems
+
+
+@dataclass
+class Coding:
+    """One transcript's CDS as annotated, and its protein from the first whole codon.
+    `joined` is False for a transcript whose parts lie on two strands: no sequence then.
+    """
+
+    transcript: str
+    joined: bool
+    cds: str = ""
+    phase: int = 0
+    protein: str = ""
+    problems: list[str] = field(default_factory=list)
+
+
+def codings(folder: Path, gene: dict[str, Any]) -> list[Coding]:
+    """Each of the gene's transcripts that has CDS lines, in id order."""
+    contig, start, end = gene["contig"], gene["gene_start"], gene["gene_end"]
+    parts = features(folder, contig, start, end)
+    found = [t for t in transcripts(parts, gene["gene_id"]) if t.cds]
+    if not found:
+        return []
+    span = sequence(folder, contig, start, end)
+    out = []
+    for transcript in found:
+        if not one_strand(transcript):
+            out.append(Coding(transcript.id, joined=False))
+            continue
+        joined = "".join(
+            span[p.start - start : p.end - start + 1] for p in transcript.cds
+        )
+        phase = start_phase(transcript)
+        cds = stranded(joined, transcript.strand).upper()
+        protein = translate(cds[phase:])
+        problems = cds_problems(cds[phase:], protein)
+        if phase:
+            problems.insert(
+                0,
+                f"starts mid-codon (phase {phase}): the protein is read from base "
+                f"{phase + 1}; the gene model is likely partial",
+            )
+        out.append(Coding(transcript.id, True, cds, phase, protein, problems))
+    return out

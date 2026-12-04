@@ -66,8 +66,11 @@ def build_dir(build_id: int) -> Path:
     return cache_root() / f"build-{int(build_id)}"
 
 
-def ready_dir(build: dict[str, Any], reader: FileReader) -> Path:
-    """The folder holding the build's five checked files; fetches them if needed."""
+def ready_dir(
+    build: dict[str, Any], reader: FileReader, wait: float | None = None
+) -> Path:
+    """The folder holding the build's five checked files; fetches them if needed, waiting
+    up to `wait` seconds (WAIT_SECONDS by default)."""
     folder = build_dir(build["id"])
     if _is_ready(folder, build):
         return folder
@@ -82,7 +85,7 @@ def ready_dir(build: dict[str, Any], reader: FileReader) -> Path:
             )
             _jobs[folder] = job
             job.start()
-    job.join(WAIT_SECONDS)
+    job.join(WAIT_SECONDS if wait is None else wait)
     if job.is_alive():
         raise GenomePreparing()
     with _lock:

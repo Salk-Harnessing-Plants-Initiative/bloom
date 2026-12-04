@@ -120,6 +120,9 @@ def _apply(query: Any, f: Filter) -> Any:
         return query.filter(f.column, "imatch", f"^{_regex_literal(f.value)}$")
     if f.op == "istarts_with":
         return query.filter(f.column, "imatch", f"^{_regex_literal(f.value)}")
+    if f.op == "istarts_with_any":
+        either = "|".join(_regex_literal(v) for v in f.value)
+        return query.filter(f.column, "imatch", f"^({either})")
     if f.op == "in":
         return query.filter(f.column, "in", _in_list(list(f.value)))
     if f.op == "is_null":
