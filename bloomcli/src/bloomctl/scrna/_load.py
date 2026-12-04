@@ -24,16 +24,14 @@ from ._checks import (
     SOURCE_KEY,
     check_catalogue,
     check_columns,
-    check_group_attempt,
     check_labelled_dataset,
     check_nothing_later,
     check_nothing_to_add,
     check_numbers,
+    check_recorded,
     check_registration,
     check_resume,
-    check_run,
     check_same_cells,
-    check_source,
     counts_pending,
 )
 from ._text import visible
@@ -76,7 +74,7 @@ def plan(
     if found is None:
         check_registration(name, species_id, create, species)
         return Plan("register", None, len(counts[1]) if counts is not None else 0)
-    _check_recorded(found, run_id, source, group_attempt)
+    check_recorded(found, run_id, source, group_attempt)
     outcome = check_resume(found, source_checksum, options)
     if outcome == "already loaded":
         check_nothing_to_add(found, options)
@@ -113,10 +111,10 @@ def load(
     changed since it was checked; it runs before the counts, after each block of them and
     before finishing, so nothing from a changed file is written or finished. Returns the
     dataset id, the number of cells stored, and "registered", "resumed", "counts added" or
-    "already loaded". ``run_id`` is the RNA-seq run the load is for, and ``group_attempt`` the
-    combine attempt: recorded on a new dataset, and required of one it continues. ``source``
-    (origin, accession, citation) is recorded on a new dataset, and must match one it continues. ``de``, a one-vs-rest differential expression read from
-    the file, is written after the counts and before finishing, so finished means it is there.
+    "already loaded". ``run_id`` (the RNA-seq run), ``group_attempt`` (the combine attempt) and
+    ``source`` (origin, accession, citation) are recorded on a new dataset and must match one
+    it continues. ``de``, a one-vs-rest differential expression read from the file, is written
+    after the counts and before finishing, so finished means it is there.
     """
     name = _checked_name(name)
     check_columns(cells)
@@ -135,7 +133,7 @@ def load(
             "metadata": metadata}], returning=True)
         outcome = "registered"
     else:
-        _check_recorded(found, run_id, source, group_attempt)
+        check_recorded(found, run_id, source, group_attempt)
         outcome = check_resume(found, source_checksum, options)
         if outcome == "already loaded":
             check_nothing_to_add(found, options)
@@ -394,14 +392,6 @@ def _insert_cells(
         insert(writer, f"insert cells {chunk[0]}–{chunk[-1]}", "scrna_cells", rows)
         if on_progress:
             on_progress(start + len(chunk), len(missing))
-
-
-def _check_recorded(found: dict, run_id: int | None, source: dict | None,
-                    group_attempt: int | None) -> None:
-    """Refuse a dataset recorded for another run, combine attempt or source."""
-    check_run(found, run_id)
-    check_group_attempt(found, group_attempt)
-    check_source(found, source)
 
 
 def _metadata(writer: Writer, dataset_id: int) -> dict:

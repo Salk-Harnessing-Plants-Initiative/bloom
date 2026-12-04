@@ -214,9 +214,10 @@ bloomctl scrna hdf5 list --file my_dataset.h5ad    # is this file already stored
   `rank_genes_groups`, each `--annotation` cluster against the rest), which fills each
   cluster's marker genes in the explorer.
 - `--origin hpi|public` (with `--accession`, `--citation`) records where the data came from,
-  shown as "Public" or "HPI" on the dataset.
+  shown as "Public" or "HPI" on the dataset; `public` needs an accession or citation.
 - `download` writes the file only once its fingerprint matches. `--sample LIBRARY` writes only
-  that library's cells, with the whole dataset's clusters and UMAP.
+  that library's cells, with the whole dataset's clusters and UMAP (the neighbour graph is
+  removed).
 
 ### Single-cell commands
 

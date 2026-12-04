@@ -797,15 +797,20 @@ works as before. `--group-attempt ID` does the same for a combined run group's a
 one or the other.
 
 `--origin hpi|public`, with `--accession` and `--citation`, records where the data came from in
-the dataset's `metadata.source`; the dataset list shows "Public" or "HPI" from it. Without
-`--origin` nothing is recorded and the dataset shows as HPI. A dataset recorded with other values
-is refused, so a resumed load can't change them.
+the dataset's `metadata.source`; the dataset list shows "Public" or "HPI" from it. `--origin
+public` needs `--accession` or `--citation`. Without `--origin` nothing is recorded and the
+dataset shows as HPI. The source is recorded when the dataset is registered: a later load can't
+change it or add one (an interrupted load is resumed with the values it recorded), so a missing
+or wrong source is corrected by an admin in `metadata.source`.
 
 `download --sample LIBRARY` writes only the cells whose sample column (the one the dataset was
-loaded with) is exactly `LIBRARY`, after the stored file's fingerprint is checked. The cells keep
-the clusters, UMAP and differential expression of the whole dataset; `uns['bloom_subset']`
-records the dataset, its fingerprint and the library. It writes nothing for a library the
-dataset doesn't hold, naming those it does, and never replaces an existing file.
+loaded with) is exactly `LIBRARY`, after the stored file's fingerprint is checked. Only those
+cells' rows are read, so it needs memory for that library alone. The cells keep the clusters,
+UMAP and differential expression of the whole dataset; the neighbour graph is removed, so run
+neighbours again before clustering them on their own. `uns['bloom_subset']` records the
+dataset, its fingerprint, the sample column and the library. It writes nothing for a library
+the dataset doesn't hold, naming those it does, refuses a file that keeps data in other files,
+and never replaces an existing file.
 
 `--de-key KEY` loads a differential expression stored in the file with the dataset: each
 `--annotation` cluster against the rest, as scanpy's `sc.tl.rank_genes_groups(adata,

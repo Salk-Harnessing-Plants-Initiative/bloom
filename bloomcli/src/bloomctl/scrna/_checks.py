@@ -5,6 +5,7 @@ Each raises LoadError naming what is wrong; none writes.
 
 from __future__ import annotations
 
+import shlex
 from collections import Counter
 
 from ._text import listed, visible
@@ -268,46 +269,60 @@ def _shown(value) -> str:
     return visible(str(value))
 
 
+def check_recorded(found: dict, run_id: int | None, source: dict | None,
+                   group_attempt: int | None) -> None:
+    """Refuse a dataset recorded for another run, combine attempt or source."""
+    check_run(found, run_id)
+    check_group_attempt(found, group_attempt)
+    check_source(found, source)
+
+
 def check_run(found: dict, run_id: int | None) -> None:
     """For a load made for an RNA-seq run, refuse a dataset another run, or a person, started."""
-    if run_id is None:
-        return
-    recorded = (found.get("metadata") or {}).get(RUN_ID_KEY)
-    if recorded != run_id:
-        started = f"for run {recorded}" if recorded is not None else "outside a run"
-        raise LoadError(
-            f"dataset {found['id']} ({visible(found.get('name') or '')!r}) was started {started}, "
-            f"not run {run_id}. {taken(found)}"
-        )
+    _check_started_for(found, RUN_ID_KEY, run_id, "run")
 
 
 def check_group_attempt(found: dict, attempt: int | None) -> None:
     """For a load made for a combine attempt, refuse a dataset another attempt, or a person,
     started."""
-    if attempt is None:
+    _check_started_for(found, GROUP_ATTEMPT_KEY, attempt, "combine attempt")
+
+
+def _check_started_for(found: dict, key: str, wanted: int | None, noun: str) -> None:
+    if wanted is None:
         return
-    recorded = (found.get("metadata") or {}).get(GROUP_ATTEMPT_KEY)
-    if recorded != attempt:
-        started = (f"for combine attempt {recorded}" if recorded is not None
-                   else "outside a combine attempt")
+    recorded = (found.get("metadata") or {}).get(key)
+    if recorded != wanted:
+        started = f"for {noun} {recorded}" if recorded is not None else f"outside a {noun}"
         raise LoadError(
             f"dataset {found['id']} ({visible(found.get('name') or '')!r}) was started {started}, "
-            f"not combine attempt {attempt}. {taken(found)}"
+            f"not {noun} {wanted}. {taken(found)}"
         )
 
 
 def check_source(found: dict, source: dict | None) -> None:
-    """Refuse a load whose given origin, accession or citation differ from the dataset's."""
+    """Refuse a load whose given origin, accession or citation differ from the dataset's.
+
+    A load never changes a recorded source, nor adds one to a registered dataset.
+    """
     if not source:
         return
     recorded = (found.get("metadata") or {}).get(SOURCE_KEY) or {}
     differs = [f"{key} {_quoted(recorded.get(key))}, not {_quoted(value)}"
                for key, value in source.items() if recorded.get(key) != value]
-    if differs:
-        raise LoadError(
-            f"dataset {found['id']} ({visible(found.get('name') or '')!r}) records "
-            f"{'; '.join(differs)}. {taken(found)}"
-        )
+    if not differs:
+        return
+    if found.get("ingested_at"):
+        advice = ("A load does not change a loaded dataset's source; an admin corrects "
+                  "metadata.source if it is wrong")
+    else:
+        flags = " ".join(f"--{key} {shlex.quote(str(recorded[key]))}"
+                         for key in SOURCE_VALUES if recorded.get(key))
+        advice = (f"Resume it with the values it recorded: {visible(flags)}" if flags else
+                  "Resume it without --origin, --accession and --citation; a source is "
+                  "recorded when a dataset is registered, and an admin adds one later")
+    raise LoadError(f"dataset {found['id']} ({visible(found.get('name') or '')!r}) records "
+                    f"{'; '.join(differs)}. {advice}")
 
 
 def _quoted(value) -> str:

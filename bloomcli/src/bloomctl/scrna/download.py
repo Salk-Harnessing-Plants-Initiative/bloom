@@ -13,6 +13,7 @@ import httpx
 
 from ..credentials import DEFAULT_PROFILE
 from . import _object, _session, _subset, _transfer
+from ._text import visible
 
 
 @click.command(name="download")
@@ -78,7 +79,12 @@ def download(dataset: str | None, fingerprint: str | None, out: Path | None,
         if dest.exists():
             if dest.is_dir():
                 raise click.ClickException(f"{dest} is a directory; pass --out to name a file.")
-            if sample is None and _object.fingerprint_of(dest) == fingerprint:
+            if sample is not None:
+                raise click.ClickException(
+                    f"{dest} already exists; pass --out to write elsewhere. Nothing was "
+                    "downloaded."
+                )
+            if _object.fingerprint_of(dest) == fingerprint:
                 click.echo(f"{dest} is already this file (fingerprint {fingerprint}).")
                 return
             raise click.ClickException(
@@ -104,7 +110,8 @@ def download(dataset: str | None, fingerprint: str | None, out: Path | None,
                 "sample_column") or "sample"
             n = _subset.write_sample(tmp, part, sample, column, row["id"], fingerprint)
             os.replace(part, dest)
-            click.echo(f"Wrote {n:,} cells of {sample!r} to {dest}\n  from  {fingerprint}")
+            click.echo(f"Wrote {n:,} cells of {visible(sample)!r} to {visible(str(dest))}\n"
+                       f"  from  {fingerprint}\n{_subset.NOTE}")
             return
         os.replace(tmp, dest)
     except _subset.SubsetError as exc:

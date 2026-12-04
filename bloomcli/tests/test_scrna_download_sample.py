@@ -4,34 +4,51 @@ and UMAP computed on the whole dataset, checked against the stored file's finger
 from __future__ import annotations
 
 import hashlib
+import os
 
 import anndata as ad
+import h5py
 import numpy as np
 import pandas as pd
 import pytest
+import scipy.sparse as sp
 from scrna_fake_db import database as FakeClient
 from scrna_fixtures import gzipped
 from test_scrna_cli import _run
 
-from bloomctl.scrna import _object
+from bloomctl.scrna import _object, _subset
 
 ROW = {"id": 31, "name": "Gala 2021", "metadata": {"load_options": {"sample_column": "sample"}}}
 
 
-def _combined(path, sample_column="sample"):
+def _combined(path, sample_column="sample", samples=("rep1", "rep1", "rep10", "rep10"),
+              uns=None):
     """Four cells from two libraries that share a barcode, as the combine step names them."""
     obs = pd.DataFrame({
-        sample_column: pd.Categorical(["rep1", "rep1", "rep10", "rep10"]),
+        sample_column: pd.Categorical(list(samples)),
         "barcode": ["AAAC-1", "GGTT-1", "AAAC-1", "CCGA-1"],
-        "leiden": pd.Categorical(["0", "1", "0", "1"]),
+        "leiden": pd.Categorical(["0", "1", "2", "1"]),
     }, index=["rep1_AAAC-1", "rep1_GGTT-1", "rep10_AAAC-1", "rep10_CCGA-1"])
-    data = ad.AnnData(X=np.arange(12, dtype=np.float32).reshape(4, 3), obs=obs,
+    data = ad.AnnData(X=sp.csr_matrix(np.arange(12, dtype=np.float32).reshape(4, 3)), obs=obs,
                       var=pd.DataFrame(index=["g1", "g2", "g3"]))
+    data.layers["counts"] = sp.csr_matrix(np.arange(12, 24, dtype=np.float32).reshape(4, 3))
     data.obsm["X_umap"] = np.array([[0, 0], [1, 1], [2, 2], [3, 3]], dtype=np.float32)
-    data.uns["cellranger_metrics"] = {"rep1": {"cells": 2}, "rep10": {"cells": 2}}
-    data.uns["qc_summary"] = {"rep1": {"q30": 0.9}, "rep10": {"q30": 0.8}}
+    data.obsp["connectivities"] = sp.csr_matrix(np.ones((4, 4), dtype=np.float32))
+    data.uns["neighbors"] = {"connectivities_key": "connectivities"}
+    data.uns["leiden_colors"] = np.array(["#a00", "#0a0", "#00a"])
+    data.uns.update(uns if uns is not None else {
+        "cellranger_metrics": {"rep1": {"cells": 2}, "rep10": {"cells": 2}},
+        "qc_summary": {"rep1": {"q30": 0.9}, "rep10": {"q30": 0.8}},
+    })
     data.write_h5ad(path)
     return path
+
+
+def _subset_of(tmp_path, sample="rep1", **kwargs):
+    src = _combined(tmp_path / "src.h5ad", **kwargs)
+    out = tmp_path / "out.h5ad"
+    _subset.write_sample(src, out, sample, "sample", 31, "sha")
+    return ad.read_h5ad(out)
 
 
 def _stored(storage, tmp_path, **kwargs):
@@ -48,31 +65,109 @@ def stored(tmp_path, env, storage):
     return fingerprint
 
 
-def test_only_that_librarys_cells_are_written(tmp_path, stored):
-    out = tmp_path / "rep1.h5ad"
-    result = _run("download", "Gala 2021", "--sample", "rep1", "--out", str(out))
-    assert result.exit_code == 0, result.output
-    got = ad.read_h5ad(out)
+# --- what the subset holds -----------------------------------------------------------------
+
+
+def test_only_that_librarys_cells_are_written(tmp_path):
+    got = _subset_of(tmp_path)
     assert list(got.obs_names) == ["rep1_AAAC-1", "rep1_GGTT-1"]
     assert list(got.obs["leiden"]) == ["0", "1"], "the combined clusters are kept"
     assert got.obsm["X_umap"].tolist() == [[0, 0], [1, 1]], "the combined UMAP is kept"
 
 
-def test_a_name_that_starts_another_is_not_matched(tmp_path, stored):
-    out = tmp_path / "rep1.h5ad"
-    _run("download", "Gala 2021", "--sample", "rep1", "--out", str(out))
-    assert "rep10" not in set(ad.read_h5ad(out).obs["sample"])
+def test_matrix_and_layers_are_the_librarys_rows(tmp_path):
+    got = _subset_of(tmp_path, sample="rep10")
+    assert got.X.toarray().tolist() == [[6, 7, 8], [9, 10, 11]]
+    assert got.layers["counts"].toarray().tolist() == [[18, 19, 20], [21, 22, 23]]
 
 
-def test_only_that_librarys_metrics_are_kept_and_the_subset_is_recorded(tmp_path, stored):
-    out = tmp_path / "rep1.h5ad"
-    _run("download", "Gala 2021", "--sample", "rep1", "--out", str(out))
-    uns = ad.read_h5ad(out).uns
+def test_the_neighbour_graph_is_dropped(tmp_path):
+    got = _subset_of(tmp_path)
+    assert len(got.obsp) == 0
+    assert "neighbors" not in got.uns
+
+
+def test_unused_clusters_and_their_colours_are_dropped(tmp_path):
+    got = _subset_of(tmp_path, sample="rep10")
+    assert list(got.obs["leiden"].cat.categories) == ["1", "2"]
+    assert list(got.uns["leiden_colors"]) == ["#0a0", "#00a"]
+
+
+def test_a_name_that_starts_another_is_not_matched(tmp_path):
+    assert "rep10" not in set(_subset_of(tmp_path).obs["sample"])
+
+
+def test_only_that_librarys_metrics_are_kept_and_the_subset_is_recorded(tmp_path):
+    uns = _subset_of(tmp_path).uns
     assert uns["cellranger_metrics"] == {"rep1": {"cells": 2}}
     assert uns["qc_summary"] == {"rep1": {"q30": 0.9}}
     subset = uns["bloom_subset"]
-    assert (subset["dataset"], subset["checksum"], subset["sample"]) == (31, stored, "rep1")
-    assert "combined" in subset["note"]
+    assert (subset["dataset"], subset["checksum"], subset["sample"], subset["sample_column"]) \
+        == (31, "sha", "rep1", "sample")
+    assert "whole dataset" in subset["note"]
+
+
+def test_metrics_the_pipeline_writes_for_one_library_are_kept_as_they_are(tmp_path):
+    uns = _subset_of(tmp_path, samples=["rep1"] * 4,
+                     uns={"cellranger_metrics": {"cells": 4, "median_genes": 900},
+                          "qc_summary": '{"q30": 0.9}'}).uns
+    assert uns["cellranger_metrics"] == {"cells": 4, "median_genes": 900}
+    assert uns["qc_summary"] == '{"q30": 0.9}'
+
+
+def test_a_library_named_like_a_metric_does_not_trim_the_metrics(tmp_path):
+    uns = _subset_of(tmp_path, samples=["cells"] * 2 + ["rep10"] * 2, sample="cells",
+                     uns={"cellranger_metrics": {"cells": 4, "median_genes": 900}}).uns
+    assert uns["cellranger_metrics"] == {"cells": 4, "median_genes": 900}
+
+
+def test_numbers_and_composed_accents_match(tmp_path):
+    got = _subset_of(tmp_path, samples=["Réplica"] * 2 + ["2"] * 2, sample="Réplica")
+    assert got.n_obs == 2
+
+
+def test_a_missing_library_value_does_not_break_the_listing(tmp_path):
+    with pytest.raises(_subset.SubsetError, match="holds: rep1"):
+        _subset_of(tmp_path, samples=["rep1", "rep1", None, None], sample="rep2")
+
+
+def test_a_file_that_points_at_a_local_file_is_refused(tmp_path):
+    secret = tmp_path / "secret.txt"
+    secret.write_bytes(b"TOKEN=abc123\n")
+    src = _combined(tmp_path / "src.h5ad")
+    with h5py.File(src, "a") as f:
+        f["uns"].create_dataset("leak", shape=(13,), dtype="u1",
+                                external=[(str(secret), 0, 13)])
+    with pytest.raises(_subset.SubsetError, match="outside itself"):
+        _subset.write_sample(src, tmp_path / "out.h5ad", "rep1", "sample", 31, "sha")
+    assert not (tmp_path / "out.h5ad").exists()
+
+
+def test_a_file_that_links_to_another_file_is_refused(tmp_path):
+    src = _combined(tmp_path / "src.h5ad")
+    with h5py.File(src, "a") as f:
+        f["uns"]["elsewhere"] = h5py.ExternalLink(str(tmp_path / "other.h5"), "/")
+    with pytest.raises(_subset.SubsetError, match="outside itself"):
+        _subset.write_sample(src, tmp_path / "out.h5ad", "rep1", "sample", 31, "sha")
+
+
+def test_a_file_anndata_cannot_read_is_a_message_not_a_traceback(tmp_path):
+    src = tmp_path / "src.h5ad"
+    with h5py.File(src, "w") as f:
+        f.create_group("obs")
+    with pytest.raises(_subset.SubsetError, match="could not be read"):
+        _subset.write_sample(src, tmp_path / "out.h5ad", "rep1", "sample", 31, "sha")
+
+
+# --- the command ---------------------------------------------------------------------------
+
+
+def test_the_command_writes_the_subset_and_says_how_it_was_computed(tmp_path, stored):
+    out = tmp_path / "rep1.h5ad"
+    result = _run("download", "Gala 2021", "--sample", "rep1", "--out", str(out))
+    assert result.exit_code == 0, result.output
+    assert ad.read_h5ad(out).n_obs == 2
+    assert "whole dataset" in result.output
 
 
 def test_the_default_name_is_the_dataset_and_the_library(tmp_path, stored, monkeypatch):
@@ -115,8 +210,26 @@ def test_an_existing_file_is_not_overwritten(tmp_path, stored):
     out.write_bytes(b"mine")
     result = _run("download", "31", "--sample", "rep1", "--out", str(out))
     assert result.exit_code == 1
-    assert "already exists" in result.output
+    assert "already exists" in result.output and "different file" not in result.output
     assert out.read_bytes() == b"mine"
+
+
+def test_the_whole_file_already_at_the_destination_is_not_taken_for_the_subset(
+        tmp_path, stored, storage):
+    out = tmp_path / "rep1.h5ad"
+    out.write_bytes(_object_bytes(storage, stored))
+    result = _run("download", "31", "--sample", "rep1", "--out", str(out))
+    assert result.exit_code == 1
+    assert "already exists" in result.output
+
+
+def test_a_failed_write_leaves_nothing_behind(tmp_path, stored, monkeypatch):
+    def refuse(src, dst):
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(os, "replace", refuse)
+    result = _run("download", "31", "--sample", "rep1", "--out", str(tmp_path / "rep1.h5ad"))
+    assert result.exit_code == 1
+    assert list(tmp_path.glob("*rep1.h5ad*")) == []
 
 
 def test_a_corrupted_object_is_refused_before_subsetting(tmp_path, stored, storage):
@@ -132,3 +245,8 @@ def test_a_sample_needs_a_dataset(tmp_path, env):
     result = _run("download", "--checksum", "a" * 64, "--sample", "rep1")
     assert result.exit_code == 2
     assert "--sample needs a DATASET" in result.output
+
+
+def _object_bytes(storage, fingerprint):
+    import gzip
+    return gzip.decompress(storage.objects[f"scrna/{_object.object_path(fingerprint)}"])

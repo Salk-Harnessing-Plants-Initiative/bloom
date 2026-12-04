@@ -5,7 +5,7 @@ dataset recorded with other values. Without the options, nothing changes."""
 from __future__ import annotations
 
 import pytest
-from scrna_fake_db import FakeClient
+from scrna_fake_db import FakeClient, database
 from scrna_fixtures import write_h5ad
 from test_scrna_cli import _run
 from test_scrna_run_id import CELLS, OPTIONS, _started, _writer, _writes
@@ -71,6 +71,8 @@ def test_a_source_the_run_link_wrote_is_compared_on_the_three_values_only(tmp_pa
     ({"origin": "public"}, {"origin": "hpi"}, "origin 'public', not 'hpi'"),
     (None, {"origin": "public"}, "origin none, not 'public'"),
     (PUBLIC, {**PUBLIC, "accession": "GSE1"}, "accession 'GSE158761', not 'GSE1'"),
+    ({**PUBLIC, "experiment_name": "LRI", "rnaseq_run_id": 3}, {**PUBLIC, "citation": "Other"},
+     "citation 'Gala et al. 2021', not 'Other'"),
 ])
 @pytest.mark.parametrize("finished", [False, True])
 def test_a_different_source_is_refused(tmp_path, recorded, given, words, finished):
@@ -80,8 +82,29 @@ def test_a_different_source_is_refused(tmp_path, recorded, given, words, finishe
     for attempt in (_plan_with, _load_with):
         with pytest.raises(LoadError, match=words) as refused:
             attempt(client, tmp_path, source=given)
-        assert "Root atlas_v2" in str(refused.value), "the message names a free name"
+        assert "_v2" not in str(refused.value), "a new copy of the data is never the advice"
     assert _writes(client) == []
+
+
+def test_an_unfinished_dataset_is_resumed_with_what_it_recorded(tmp_path):
+    client = FakeClient()
+    _started(client, source={"origin": "public", "accession": "GSE158761"})
+    with pytest.raises(LoadError, match="--origin public --accession GSE158761"):
+        _load_with(client, tmp_path, source={"origin": "hpi"})
+
+
+def test_an_unfinished_dataset_without_a_source_is_resumed_without_one(tmp_path):
+    client = FakeClient()
+    _started(client)
+    with pytest.raises(LoadError, match="without --origin"):
+        _load_with(client, tmp_path, source={"origin": "public"})
+
+
+def test_a_finished_datasets_source_is_not_changed_by_a_load(tmp_path):
+    client = FakeClient()
+    _finished(client)
+    with pytest.raises(LoadError, match="A load does not change"):
+        _load_with(client, tmp_path, source={"origin": "public"})
 
 
 def test_a_load_without_a_source_continues_any_dataset_as_before(tmp_path):
@@ -114,6 +137,18 @@ def test_an_attempt_refuses_a_dataset_it_did_not_start(tmp_path, recorded, words
     assert _writes(client) == []
 
 
+def test_the_check_runs_before_anything_is_sent(tmp_path, env, storage):
+    env["client"] = database([{"id": 7, "name": "MYB41", "species_id": 1,
+                               "source_checksum": "other", "ingested_at": "2026-12-01",
+                               "metadata": {"source": {"origin": "public"}}}])
+    for mode in ("--dry-run", "--yes"):
+        result = _run("upload", mode, "--origin", "hpi", str(write_h5ad(tmp_path / "d.h5ad")))
+        assert result.exit_code == 1, result.output
+        assert "records origin 'public', not 'hpi'" in result.output
+        assert "Nothing was sent" in result.output
+    assert storage.requests == []
+
+
 def test_the_options_reach_the_dataset(tmp_path, env, storage):
     result = _run("upload", "--yes", "--origin", "public", "--accession", "GSE158761",
                   "--citation", "Gala et al. 2021", "--group-attempt", "12",
@@ -128,7 +163,7 @@ def test_a_dry_run_shows_the_source(tmp_path, env):
     result = _run("upload", "--dry-run", "--origin", "public", "--accession", "GSE158761",
                   str(write_h5ad(tmp_path / "d.h5ad")))
     assert result.exit_code == 0, result.output
-    assert "Source: public, GSE158761" in result.output
+    assert "Source: origin public, accession GSE158761" in result.output
     assert env["client"].tables.get("scrna_datasets", []) == []
 
 
@@ -140,10 +175,33 @@ def test_an_unknown_origin_is_refused_before_signing_in(tmp_path, env):
 
 
 @pytest.mark.parametrize("flag", ["--accession", "--citation"])
-def test_an_accession_or_citation_needs_an_origin(tmp_path, env, flag):
-    result = _run("upload", "--yes", flag, "x", str(write_h5ad(tmp_path / "d.h5ad")))
+@pytest.mark.parametrize("value", ["x", ""])
+def test_an_accession_or_citation_needs_an_origin(tmp_path, env, flag, value):
+    result = _run("upload", "--yes", flag, value, str(write_h5ad(tmp_path / "d.h5ad")))
     assert result.exit_code == 2
     assert f"{flag} needs --origin" in result.output
+
+
+def test_a_public_origin_needs_an_accession_or_citation(tmp_path, env):
+    result = _run("upload", "--yes", "--origin", "public", str(write_h5ad(tmp_path / "d.h5ad")))
+    assert result.exit_code == 2
+    assert "--origin public needs --accession or --citation" in result.output
+
+
+@pytest.mark.parametrize("flag", ["--accession", "--citation"])
+def test_an_empty_value_is_refused(tmp_path, env, flag):
+    result = _run("upload", "--yes", "--origin", "hpi", flag, "  ",
+                  str(write_h5ad(tmp_path / "d.h5ad")))
+    assert result.exit_code == 2
+    assert f"{flag} is empty" in result.output
+
+
+def test_values_are_recorded_without_surrounding_spaces(tmp_path, env, storage):
+    result = _run("upload", "--yes", "--origin", "public", "--accession", " GSE158761 ",
+                  str(write_h5ad(tmp_path / "d.h5ad")))
+    assert result.exit_code == 0, result.output
+    (dataset,) = env["client"].tables["scrna_datasets"]
+    assert dataset["metadata"]["source"] == {"origin": "public", "accession": "GSE158761"}
 
 
 def test_a_run_and_a_combine_attempt_are_not_given_together(tmp_path, env):

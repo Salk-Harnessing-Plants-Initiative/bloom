@@ -100,6 +100,7 @@ def upload(file: Path, profile: str, yes: bool, dry_run: bool, **opts: Any) -> N
     terminal at a time.
     """
     options = _options(opts)
+    source = _source(opts)
     if not dry_run and not yes and not _interactive():
         raise click.ClickException(
             "there is no terminal to ask for confirmation in. Pass --yes to go ahead without "
@@ -141,15 +142,15 @@ def upload(file: Path, profile: str, yes: bool, dry_run: bool, **opts: Any) -> N
             writer, opts["name"], species_id, cells, staged.fingerprint, options,
             create=opts["create"], add_labels=opts["add_labels"], species=species,
             counts=None if genes is None else (file, genes), run_id=opts["run_id"], de=de,
-            source=_source(opts), group_attempt=opts["group_attempt"]))
+            source=source, group_attempt=opts["group_attempt"]))
         _show(_summary.describe(summary, file.name, recorded_on=recorded_on))
         _show(_summary.describe_load(cells, _dataset_text(plan, opts, species), genotypes,
                                      tuple(options["facets"] or ()),
                                      units=options["expression_units"],
                                      checked=_genes.parse_expectations(opts["expect_nonzero"]),
                                      counts=_counts_text(plan, opts)))
-        if _source(opts):
-            _show([f"Source: {', '.join(visible(v) for v in _source(opts).values())}"])
+        if source and plan.outcome in ("register", "resume"):
+            _show(["Source: " + ", ".join(f"{k} {visible(v)}" for k, v in source.items())])
         if de is not None and plan.outcome in ("register", "resume"):
             _show([f"Differential expression: {_de.describe(de)}"])
         if dry_run:
@@ -166,9 +167,9 @@ def upload(file: Path, profile: str, yes: bool, dry_run: bool, **opts: Any) -> N
     with _transfer.open_client() as http, uploading as update:
         _send.send_through_expiry(http, conn, profile, stage, staged, file.name,
                                   on_progress=update)
-    _write(writer, opts, species_id, species, cells, staged.fingerprint, options, normalization,
-           None if genes is None else (file, genes), _unchanged_since(file, read_from),
-           plan.genes, de)
+    _write(writer, opts, source, species_id, species, cells, staged.fingerprint, options,
+           normalization, None if genes is None else (file, genes),
+           _unchanged_since(file, read_from), plan.genes, de)
 
 
 def _options(opts: dict[str, Any]) -> dict[str, Any]:
@@ -194,9 +195,6 @@ def _options(opts: dict[str, Any]) -> dict[str, Any]:
                                    "--add-labels.")
     if opts["run_id"] and opts["group_attempt"]:
         raise click.UsageError("--run-id and --group-attempt name what a load is for; give one.")
-    for flag in ("accession", "citation"):
-        if opts[flag] and not opts["origin"]:
-            raise click.UsageError(f"--{flag} needs --origin (hpi or public).")
     try:
         constructs = _cells.parse_constructs(opts["construct"])
         _genes.parse_expectations(opts["expect_nonzero"])
@@ -215,8 +213,20 @@ def _options(opts: dict[str, Any]) -> dict[str, Any]:
 
 
 def _source(opts: dict[str, Any]) -> dict[str, str] | None:
-    """The origin, accession and citation given, as the dataset records them."""
-    return {key: opts[key] for key in _checks.SOURCE_VALUES if opts[key]} or None
+    """The origin, accession and citation given, trimmed, as the dataset records them."""
+    given = {key: opts[key] for key in _checks.SOURCE_VALUES if opts[key] is not None}
+    for key in ("accession", "citation"):
+        if key not in given:
+            continue
+        if not opts["origin"]:
+            raise click.UsageError(f"--{key} needs --origin (hpi or public).")
+        given[key] = given[key].strip()
+        if not given[key]:
+            raise click.UsageError(f"--{key} is empty.")
+    if given.get("origin") == "public" and not (given.get("accession") or given.get("citation")):
+        raise click.UsageError("--origin public needs --accession or --citation, saying where "
+                               "the data came from.")
+    return given or None
 
 
 def _interactive() -> bool:
@@ -327,7 +337,7 @@ def _question(plan: _load.Plan, name: str) -> str:
     return f"Upload this file and load its cells into '{name}'?"
 
 
-def _write(writer, opts, species_id: int, species: str, cells: dict, fingerprint: str,
+def _write(writer, opts, source: dict | None, species_id: int, species: str, cells: dict, fingerprint: str,
            options, normalization: dict | None, counts, unchanged, genes: int,
            de: _de.Result | None = None) -> None:
     """Load the cells and counts, or add the labels, now that the file is stored."""
@@ -344,7 +354,7 @@ def _write(writer, opts, species_id: int, species: str, cells: dict, fingerprint
                     writer, name, species_id, cells, fingerprint, options,
                     create=opts["create"], species=species, normalization=normalization,
                     counts=counts, track=_progress.track, unchanged=unchanged,
-                    run_id=opts["run_id"], de=de, source=_source(opts),
+                    run_id=opts["run_id"], de=de, source=source,
                     group_attempt=opts["group_attempt"])
     except _writer.LoadError as exc:
         raise click.ClickException(
