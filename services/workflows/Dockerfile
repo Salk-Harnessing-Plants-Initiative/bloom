@@ -12,7 +12,8 @@ WORKDIR /app
 # ffmpeg is required by video_writer.py (H.264 encoding of scan frames)
 COPY --from=ffmpeg /ffmpeg /usr/local/bin/ffmpeg
 
-RUN pip install --no-cache-dir uv
+# uv pinned by digest, matching bloommcp and bloomcli
+COPY --from=ghcr.io/astral-sh/uv:0.11@sha256:77280f2f771df71f90786c314fe1bbc1e023feac652969bbf139c280babf2eb7 /uv /uvx /bin/
 
 # Install the versions uv.lock pins, so an upstream release never changes the image unreviewed.
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
