@@ -57,7 +57,7 @@ test = [
     "numpy>=1.26",
     "pysam>=0.24.1,<0.25",
 ]
-# `genome index` builds a version's browser files with htslib (faidx, bgzip, tabix). pysam bundles
+# `genome index` and `genome variants` use htslib (faidx, bgzip, tabix, csi). pysam bundles
 # htslib, which pip-audit doesn't see: check htslib's release notes when bumping pysam.
 genome-index = [
     "pysam>=0.24.1,<0.25",
