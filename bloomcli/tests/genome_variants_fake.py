@@ -43,16 +43,21 @@ def browser_files(tmp_path) -> dict[str, bytes]:
 
 
 def files_ok(files) -> bool:
-    """genome_variant_files_ok: pieces 0001..N, each .vcf.gz and .csi, {"sha256", "bytes"}."""
+    """genome_variant_files_ok: pieces 0001..N, each .vcf.gz (with its contigs) and .csi."""
     if not isinstance(files, dict) or not files or len(files) % 2:
         return False
     wanted = {f"variants.{n:04d}.vcf.gz{end}" for n in range(1, len(files) // 2 + 1)
               for end in ("", ".csi")}
     return set(files) == wanted and all(
-        isinstance(f, dict) and set(f) == {"sha256", "bytes"}
+        isinstance(f, dict)
+        and set(f) == ({"sha256", "bytes"} if name.endswith(".csi")
+                       else {"sha256", "bytes", "contigs"})
         and isinstance(f["sha256"], str) and _SHA256.fullmatch(f["sha256"]) is not None
         and type(f["bytes"]) is int and 1 <= f["bytes"] < 10**18
-        for f in files.values()
+        and (name.endswith(".csi") or (
+            isinstance(f["contigs"], list) and 1 <= len(f["contigs"]) <= 20000
+            and all(isinstance(c, str) and re.fullmatch(r"\S{1,200}", c) for c in f["contigs"])))
+        for name, f in files.items()
     )
 
 

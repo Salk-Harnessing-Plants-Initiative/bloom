@@ -20,8 +20,9 @@ SET LOCAL lock_timeout = '5s';
 -- 1. The file record -----------------------------------------------------------------------
 
 -- True when `files` holds pieces variants.0001 .. variants.<N> (N >= 1), each as its
--- `.vcf.gz` and its `.vcf.gz.csi` and nothing else, each exactly {"sha256": <64 lowercase hex>,
--- "bytes": <positive whole number>}.
+-- `.vcf.gz` and its `.vcf.gz.csi` and nothing else, each with exactly {"sha256": <64 lowercase
+-- hex>, "bytes": <positive whole number>}, and each `.vcf.gz` also with "contigs": the 1 to
+-- 20,000 contig names it holds, so a reader fetches only the pieces it needs.
 CREATE OR REPLACE FUNCTION public.genome_variant_files_ok(p_files JSONB)
 RETURNS BOOLEAN
 LANGUAGE sql
@@ -41,11 +42,23 @@ AS $$
                                     ('variants.' || lpad(n.piece::TEXT, 4, '0') || '.vcf.gz.csi'))
                     AS f(name)
               WHERE CASE WHEN jsonb_typeof(p_files -> f.name) = 'object' THEN
-                      (SELECT count(*) FROM jsonb_object_keys(p_files -> f.name)) <> 2
+                      (SELECT count(*) FROM jsonb_object_keys(p_files -> f.name))
+                          <> CASE WHEN f.name LIKE '%.csi' THEN 2 ELSE 3 END
                       OR jsonb_typeof(p_files -> f.name -> 'sha256') IS DISTINCT FROM 'string'
                       OR (p_files -> f.name ->> 'sha256') !~ '^[0-9a-f]{64}$'
                       OR jsonb_typeof(p_files -> f.name -> 'bytes') IS DISTINCT FROM 'number'
                       OR (p_files -> f.name ->> 'bytes') !~ '^[1-9][0-9]{0,17}$'
+                      OR (f.name NOT LIKE '%.csi' AND (
+                            jsonb_typeof(p_files -> f.name -> 'contigs')
+                                IS DISTINCT FROM 'array'
+                            OR jsonb_array_length(p_files -> f.name -> 'contigs')
+                                NOT BETWEEN 1 AND 20000
+                            OR EXISTS (
+                                 SELECT 1
+                                   FROM jsonb_array_elements(p_files -> f.name -> 'contigs')
+                                        AS c(contig)
+                                  WHERE jsonb_typeof(c.contig) <> 'string'
+                                     OR (c.contig #>> '{}') !~ '^\S{1,200}$')))
                     ELSE true END
            );
 $$;
@@ -72,7 +85,8 @@ CREATE TABLE IF NOT EXISTS public.genome_variant_sets (
     -- Where the pieces live in the genome-references bucket, set from the genome, version and
     -- set number.
     folder TEXT NOT NULL,
-    -- Set when the set is finished: every piece and index, each with its SHA-256 and size.
+    -- Set when the set is finished: every piece and index, each with its SHA-256 and size,
+    -- and each piece with the contigs it holds.
     files JSONB,
     -- Set when the set is finished.
     sample_count INTEGER,

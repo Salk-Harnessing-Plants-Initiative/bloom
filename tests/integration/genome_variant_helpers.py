@@ -74,12 +74,19 @@ def put_files(cur, folder, only=None, user=WRITER, role="bloom_writer") -> None:
             put_file(cur, BUCKET, f"{folder}/{basename}", size=size, user=user, role=role)
 
 
+def entry(name: str, size: int, contigs=("Chr1",)) -> dict:
+    """A file's record: a piece also names the contigs it holds."""
+    if name.endswith(".csi"):
+        return {"sha256": SHA, "bytes": size}
+    return {"sha256": SHA, "bytes": size, "contigs": list(contigs)}
+
+
 def files_json(overrides=None) -> str:
     """Every file with its checksum and size, as finish takes them.
 
     `overrides` maps a basename to its entry; `None` leaves that file out.
     """
-    files = {name: {"sha256": SHA, "bytes": size} for name, size in FILES.items()}
+    files = {name: entry(name, size) for name, size in FILES.items()}
     files.update(overrides or {})
     return json.dumps({name: entry for name, entry in files.items() if entry is not None})
 

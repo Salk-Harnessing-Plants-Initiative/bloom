@@ -232,6 +232,8 @@ def _add_samples(client: Any, set_id: int, rows: list[dict]) -> None:
 def _finish(client: Any, set_id: int, written: _vcf.Written,
             sent: list[_files.Prepared]) -> None:
     files = {f.path.name: {"sha256": f.sha256, "bytes": f.size} for f in sent}
+    for piece, contigs in zip(written.pieces, written.piece_contigs):
+        files[piece.name]["contigs"] = contigs
     _rpc(client, "finish the variant set", "finish_genome_variant_set", {
         "p_set_id": set_id, "p_files": files, "p_sample_count": len(written.samples),
         "p_variant_count": written.kept,

@@ -156,6 +156,7 @@ def test_several_files_make_one_set(tmp_path, genome):
     two.write_bytes(gzip.decompress(two.read_bytes()))  # a plain VCF is read too
     written = run(tmp_path, genome, [one, two])
     assert [r[:2] for r in records(written.pieces[0])] == [("Chr1", 2), ("Chr2", 3)]
+    assert written.piece_contigs == [["Chr1", "Chr2"]]
 
 
 def test_pieces_are_cut_by_size(tmp_path, genome, monkeypatch):
@@ -165,6 +166,7 @@ def test_pieces_are_cut_by_size(tmp_path, genome, monkeypatch):
     written = run(tmp_path, genome, [path])
     assert [p.name for p in written.pieces] == [f"variants.000{i}.vcf.gz" for i in (1, 2, 3)]
     assert [records(p)[0][1] for p in written.pieces] == [2, 6, 9]
+    assert written.piece_contigs == [["Chr1"], ["Chr1"], ["Chr1"]]
     with pysam.VariantFile(str(written.pieces[1])) as fh:
         assert [r.pos for r in fh.fetch("Chr1", 5, 7)] == [6]
 

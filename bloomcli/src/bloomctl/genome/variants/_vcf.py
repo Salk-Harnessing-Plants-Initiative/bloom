@@ -5,7 +5,8 @@ call (GT) of each sample is kept; the other per-sample fields (depths, likelihoo
 A site is kept when it passes the filters: its FILTER is PASS (or `.`), its minor allele is
 carried by at least `min_maf` of the called allele copies, and at most `max_missing` of its
 allele copies are uncalled. Allele frequencies are counted after the samples are cut to
-`keep`. Kept sites go into bgzip pieces of at most PIECE_BYTES, each with a .csi index.
+`keep`. Kept sites go into bgzip pieces of about PIECE_BYTES, each with a .csi index, and each
+piece's contigs are listed so a reader fetches only the pieces it needs.
 
 Everything is checked against the genome version while it is read: every contig the VCF names is
 one of the genome's, with the same length; records are sorted by position within each contig
@@ -24,8 +25,9 @@ from typing import Callable, Iterator
 
 from .. import _files
 
-# Pieces are cut once they pass this many compressed bytes, well under the bucket's limit.
-PIECE_BYTES = 450 * 1024 * 1024
+# Pieces are cut once they pass this many compressed bytes: well under the bucket's limit, and
+# small enough that a reader's first fetch of one is quick.
+PIECE_BYTES = 200 * 1024 * 1024
 MAX_PIECES = 9999
 # How many records of each contig have their REF checked against the genome.
 REF_CHECKS = 1000
@@ -70,6 +72,8 @@ class Contig:
 @dataclass
 class Written:
     pieces: list[Path]
+    # Each piece's contigs, in order.
+    piece_contigs: list[list[str]]
     samples: list[str]
     contigs: dict[str, Contig]
     # REF alleles that differ from the genome, as "contig:position REF/genome", a few.
@@ -184,12 +188,15 @@ class _Pieces:
     def __init__(self, out: Path, header: bytes):
         self.out, self.header = out, header
         self.paths: list[Path] = []
+        self.contigs: list[list[str]] = []
         self.current = None
 
-    def write(self, line: bytes) -> None:
+    def write(self, contig: str, line: bytes) -> None:
         # tell() is a virtual offset: its top bits are the compressed bytes flushed so far.
         if self.current is None or (self.current.tell() >> 16) >= PIECE_BYTES:
             self._next()
+        if not self.contigs[-1] or self.contigs[-1][-1] != contig:
+            self.contigs[-1].append(contig)
         self.current.write(line)
 
     def _next(self) -> None:
@@ -200,6 +207,7 @@ class _Pieces:
             raise VcfProblem(f"the kept sites need more than {MAX_PIECES} pieces")
         path = self.out / f"variants.{len(self.paths) + 1:04d}.vcf.gz"
         self.paths.append(path)
+        self.contigs.append([])
         self.current = BGZFile(str(path), "wb")
         self.current.write(self.header)
 
@@ -231,7 +239,7 @@ def write(paths: list[Path], lengths: dict[str, int], reference: Callable[[str, 
             for number, line in _records(path):
                 kept = sites.site(f"{path.name} line {number}", line)
                 if kept is not None:
-                    pieces.write(kept)
+                    pieces.write(sites.last[0], kept)
     finally:
         pieces.close()
     sites.refs.judge(1)
@@ -240,7 +248,8 @@ def write(paths: list[Path], lengths: dict[str, int], reference: Callable[[str, 
     for piece in pieces.paths:
         pysam.tabix_index(str(piece), preset="vcf", csi=True, force=True,
                           index=f"{piece}.csi")
-    return Written(pieces=pieces.paths, samples=list(filters.keep or samples),
+    return Written(pieces=pieces.paths, piece_contigs=pieces.contigs,
+                   samples=list(filters.keep or samples),
                    contigs=sites.contigs, ref_examples=sites.refs.examples)
 
 

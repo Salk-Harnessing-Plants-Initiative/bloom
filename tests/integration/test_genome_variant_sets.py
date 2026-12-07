@@ -29,6 +29,7 @@ from tests.integration.genome_variant_helpers import (
     add_accession,
     add_samples,
     apply_migrations,
+    entry,
     files_json,
     finish_set,
     new_set_name,
@@ -263,7 +264,7 @@ def test_finish_records_the_files_and_counts(cur, version_id):
     set_id, _ = ready_set(cur, version_id)
     status, files, samples, variants, has_ready_at = _set(cur, set_id)
     assert (status, samples, variants, has_ready_at) == ("ready", 2, VARIANTS, True)
-    assert files == {name: {"sha256": SHA, "bytes": size} for name, size in FILES.items()}
+    assert files == {name: entry(name, size) for name, size in FILES.items()}
 
 
 def test_one_piece_is_enough(cur, version_id):
@@ -324,16 +325,24 @@ def test_finish_needs_variants(cur, version_id, variants):
     json.dumps(["variants.0001.vcf.gz"]),
     files_json({"variants.0002.vcf.gz.csi": None}),
     files_json({"variants.0001.vcf.gz": None}),
-    files_json({"variants.0003.vcf.gz": {"sha256": SHA, "bytes": 1},
-                "variants.0003.vcf.gz.csi": {"sha256": SHA, "bytes": 1},
+    files_json({"variants.0003.vcf.gz": entry("variants.0003.vcf.gz", 1),
+                "variants.0003.vcf.gz.csi": entry("variants.0003.vcf.gz.csi", 1),
                 "variants.0002.vcf.gz": None, "variants.0002.vcf.gz.csi": None}),
-    files_json({"variants.1.vcf.gz": {"sha256": SHA, "bytes": 1}}),
+    files_json({"variants.1.vcf.gz": entry("variants.1.vcf.gz", 1)}),
     files_json({"notes.txt": {"sha256": SHA, "bytes": 1}}),
-    files_json({"variants.0001.vcf.gz": {"sha256": "E" * 64, "bytes": 4096}}),
-    files_json({"variants.0001.vcf.gz": {"sha256": SHA, "bytes": 0}}),
-    files_json({"variants.0001.vcf.gz": {"sha256": SHA, "bytes": "4096"}}),
-    files_json({"variants.0001.vcf.gz": {"sha256": SHA, "bytes": 4096, "note": "x"}}),
-    files_json({"variants.0001.vcf.gz": {"bytes": 4096}}),
+    files_json({"variants.0001.vcf.gz": {**entry("variants.0001.vcf.gz", 4096),
+                                         "sha256": "E" * 64}}),
+    files_json({"variants.0001.vcf.gz": entry("variants.0001.vcf.gz", 0)}),
+    files_json({"variants.0001.vcf.gz": entry("variants.0001.vcf.gz", "4096")}),
+    files_json({"variants.0001.vcf.gz": {**entry("variants.0001.vcf.gz", 4096), "note": "x"}}),
+    files_json({"variants.0001.vcf.gz": {"bytes": 4096, "contigs": ["Chr1"]}}),
+    files_json({"variants.0001.vcf.gz": {"sha256": SHA, "bytes": 4096}}),
+    files_json({"variants.0001.vcf.gz": entry("variants.0001.vcf.gz", 4096, contigs=())}),
+    files_json({"variants.0001.vcf.gz": entry("variants.0001.vcf.gz", 4096, contigs=[1])}),
+    files_json({"variants.0001.vcf.gz": entry("variants.0001.vcf.gz", 4096,
+                                              contigs=["Chr 1"])}),
+    files_json({"variants.0001.vcf.gz.csi": {"sha256": SHA, "bytes": 128,
+                                             "contigs": ["Chr1"]}}),
 ])
 def test_finish_with_a_bad_file_record_is_refused(cur, version_id, files):
     set_id, _, folder = start_set(cur, version_id)

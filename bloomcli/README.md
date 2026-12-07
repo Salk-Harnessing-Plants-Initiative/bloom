@@ -1079,7 +1079,8 @@ bloomctl genome variants download sbicolor.btx623.hpiv3.v1 --set 1 --to panel/
   must already be in Bloom. Samples it leaves out are stored with no accession.
 - **Source.** `--citation`, `--doi` and `--source-url` are optional; Claude names them when it
   reads the set.
-- **Pieces** are cut at 450 MB so each fits the bucket's 500 MB limit. Ctrl-C or a stop signal
+- **Pieces** are cut at about 200 MB, well inside the bucket's 500 MB limit, and each piece's
+  contigs are recorded so Claude fetches only the pieces it reads. Ctrl-C or a stop signal
   removes the temporary files; after the set started it also abandons it. A set name a ready set
   holds is refused; an unfinished one exits `4`, and `--replace-unfinished` abandons yours.
 - Exit codes: `0` loaded; `3` the VCF can't be stored or Bloom refused the set; `4` an unfinished

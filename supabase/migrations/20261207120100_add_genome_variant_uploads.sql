@@ -177,8 +177,8 @@ BEGIN
     END IF;
     IF NOT public.genome_variant_files_ok(p_files) THEN
         RAISE EXCEPTION 'a variant set records each VCF piece and its .csi, numbered from '
-                        'variants.0001, each with a 64 lowercase hex sha256 and a positive bytes'
-            USING ERRCODE = '22023';
+                        'variants.0001, each with a 64 lowercase hex sha256 and a positive '
+                        'bytes, and each piece with its contigs' USING ERRCODE = '22023';
     END IF;
     FOR v_basename IN SELECT k FROM jsonb_object_keys(p_files) AS k ORDER BY k
     LOOP

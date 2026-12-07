@@ -56,7 +56,9 @@ def test_a_vcf_is_filtered_uploaded_and_finished(db, storage, vcf):
     stored = _stored(storage)
     assert set(stored) == {"variants.0001.vcf.gz", "variants.0001.vcf.gz.csi"}
     (finish,) = db.called("finish_genome_variant_set")
-    assert finish["p_files"] == {n: {"sha256": sha(d), "bytes": len(d)} for n, d in stored.items()}
+    expected = {n: {"sha256": sha(d), "bytes": len(d)} for n, d in stored.items()}
+    expected["variants.0001.vcf.gz"]["contigs"] = ["Chr1"]
+    assert finish["p_files"] == expected
     assert (finish["p_sample_count"], finish["p_variant_count"]) == (4, 1)
     assert db.sets[0]["status"] == "ready"
 
