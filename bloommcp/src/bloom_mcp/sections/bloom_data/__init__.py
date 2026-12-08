@@ -5,7 +5,7 @@ General tools over allow-lists (``bloom_mcp.data_access.table_access`` and
 a labelled estimate when too many match), list and call the read-only functions, look
 up one gene across the gene, HPI and expression tables, read one scRNA dataset's markers
 and DE, list one gene's expressing cells, open stored files, and read Bloom's genomes (regions,
-gene sequences, annotation) and JSON result files.
+gene sequences, annotation, variants) and JSON result files.
 Tools appear namespaced ``bloom_data_<name>`` on ``/mcp`` and at ``/bloom_data/mcp``.
 """
 
@@ -25,6 +25,7 @@ from . import (
     gene_orthologs,
     gene_sequence,
     genome_region,
+    genome_variants,
     list_functions,
     list_tables,
     query_table,
@@ -51,6 +52,7 @@ register(
     scrna_de.scrna_de,
     gene_cells.scrna_gene_cells,
     genome_region.genome_region,
+    genome_variants.genome_variants,
     gene_sequence.gene_sequence,
     gene_annotation.gene_annotation,
     gene_orthologs.gene_orthologs,

@@ -10,6 +10,14 @@ and this project uses [PEP 440](https://peps.python.org/pep-0440/) versioning
 
 ### Added
 
+- `bloom_data_genome_variants`: a genome version's variants (from a VCF loaded with
+  `bloomctl genome variants upload`) in a region of up to 100 kb or a gene with flanks, with
+  allele counts and frequencies across the set's samples and, for up to 50 sample or
+  accession names, their genotypes; at most 500 variants, the rest counted. Answers name the
+  set, its citation and DOI, and what its upload filters left out. Only the VCF pieces holding
+  the asked contig are fetched into the genome cache, checked against their SHA-256.
+  `query_table` reads `genome_variant_sets` and `genome_variant_samples`.
+
 - `bloom_data_gene_orthologs`: a gene's orthologs (its orthogroup in `genes`) placed in each
   Bloom genome with a browser build, with position, browser link, and protein identity and
   query and target coverage against the query (Biopython global alignment, BLOSUM62);
