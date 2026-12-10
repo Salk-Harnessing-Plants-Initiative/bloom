@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import unicodedata
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -12,7 +13,11 @@ import click
 import httpx
 
 from ..credentials import DEFAULT_PROFILE
-from . import _object, _session, _transfer
+from . import _object, _session, _subset, _transfer
+from ._text import visible
+
+# Postgres's code for a statement cancelled by its time limit.
+STATEMENT_TIMEOUT = "57014"
 
 
 @click.command(name="download")
@@ -30,19 +35,29 @@ from . import _object, _session, _transfer
     help="Where to write the file (default: the dataset's name, as .h5ad).",
 )
 @click.option(
+    "--sample",
+    default=None,
+    metavar="LIBRARY",
+    help="Write only this library's cells, with the clusters and UMAP of the whole dataset.",
+)
+@click.option(
     "-p",
     "--profile",
     default=DEFAULT_PROFILE,
     show_default=True,
     help="Credentials profile to use.",
 )
-def download(dataset: str | None, fingerprint: str | None, out: Path | None, profile: str) -> None:
+def download(dataset: str | None, fingerprint: str | None, out: Path | None,
+             sample: str | None, profile: str) -> None:
     """Download a dataset's AnnData file (.h5ad), checked against its recorded SHA-256.
 
     DATASET is a dataset's name or id. The file is written only once its fingerprint matches.
+    With --sample, only that library's cells are written.
     """
     if bool(dataset) == bool(fingerprint):
         raise click.UsageError("Name a DATASET, or pass --checksum; one of the two.")
+    if sample is not None and not dataset:
+        raise click.UsageError("--sample needs a DATASET, to know which column names libraries.")
     conn = _session.connect(profile)
     if dataset:
         row = _resolve(conn.client, dataset)
@@ -53,6 +68,13 @@ def download(dataset: str | None, fingerprint: str | None, out: Path | None, pro
                 f"{label} records no source file fingerprint, so there is no file to download."
             )
         default_name = f"{_file_name(row['name'])}.h5ad"
+        if sample is not None and not _may_hold(conn.client, row["id"], sample):
+            raise click.ClickException(
+                f"{label} has no cell of library {visible(sample)!r} in Bloom. Nothing was "
+                "downloaded."
+            )
+        if sample is not None:
+            default_name = f"{_file_name(row['name'])}_{_file_name(sample)}.h5ad"
     else:
         label = f"The object {fingerprint}"
         default_name = f"{fingerprint}.h5ad"
@@ -66,6 +88,11 @@ def download(dataset: str | None, fingerprint: str | None, out: Path | None, pro
         if dest.exists():
             if dest.is_dir():
                 raise click.ClickException(f"{dest} is a directory; pass --out to name a file.")
+            if sample is not None:
+                raise click.ClickException(
+                    f"{dest} already exists; pass --out to write elsewhere. Nothing was "
+                    "downloaded."
+                )
             if _object.fingerprint_of(dest) == fingerprint:
                 click.echo(f"{dest} is already this file (fingerprint {fingerprint}).")
                 return
@@ -78,6 +105,7 @@ def download(dataset: str | None, fingerprint: str | None, out: Path | None, pro
             f"cannot write to {dest}: {exc.strerror or exc}. Nothing was downloaded."
         ) from exc
     tmp = dest.with_name(f".{dest.name}.{uuid4().hex}.tmp")
+    part = dest.with_name(f".{dest.name}.{uuid4().hex}.part.h5ad")
     try:
         with _transfer.open_client() as http:
             got = _fetch_through_expiry(http, conn, profile, path, tmp)
@@ -86,7 +114,17 @@ def download(dataset: str | None, fingerprint: str | None, out: Path | None, pro
                 f"the downloaded file's fingerprint {got} does not match {fingerprint}; "
                 "nothing was saved."
             )
+        if sample is not None:
+            column = ((row.get("metadata") or {}).get("load_options") or {}).get(
+                "sample_column") or "sample"
+            n = _subset.write_sample(tmp, part, sample, column, row["id"], fingerprint)
+            os.replace(part, dest)
+            click.echo(f"Wrote {n:,} cells of {visible(sample)!r} to {visible(str(dest))}\n"
+                       f"  from  {fingerprint}\n{_subset.NOTE}")
+            return
         os.replace(tmp, dest)
+    except _subset.SubsetError as exc:
+        raise click.ClickException(f"{exc}. Nothing was saved.") from exc
     except _transfer.NotStored as exc:
         raise click.ClickException(
             f"{label} has no stored file yet: expected {_object.BUCKET}/{path}."
@@ -104,6 +142,7 @@ def download(dataset: str | None, fingerprint: str | None, out: Path | None, pro
         ) from exc
     finally:
         tmp.unlink(missing_ok=True)
+        part.unlink(missing_ok=True)
     click.echo(f"Downloaded {dest}\n  fingerprint  {fingerprint}")
 
 
@@ -128,7 +167,7 @@ def _resolve(client: Any, value: str) -> dict[str, Any]:
         return queried(
             "datasets",
             lambda: client.table("scrna_datasets")
-            .select("id, name, source_checksum")
+            .select("id, name, source_checksum, metadata")
             .eq(column, wanted)
             .is_("deleted_at", "null")
             .execute()
@@ -146,6 +185,37 @@ def _resolve(client: Any, value: str) -> dict[str, Any]:
             f"More than one dataset is named {value!r} (ids {ids}); pass the id instead."
         )
     return rows[0]
+
+
+def _may_hold(client: Any, dataset_id: int, sample: str) -> bool:
+    """Whether Bloom's cells of the dataset may hold this library, checked before the download.
+
+    False only when its cells record libraries and none is this one. Cells that record none,
+    or a check the database stops for time on a large dataset, leave it to the file.
+    """
+    try:
+        return _cells_may_hold(client, dataset_id, sample)
+    except click.ClickException as exc:
+        if getattr(exc.__cause__, "code", None) != STATEMENT_TIMEOUT:
+            raise
+    click.echo(f"Bloom took too long to check for library {visible(sample)!r}; the downloaded "
+               "file is checked instead.", err=True)
+    return True
+
+
+def _cells_may_hold(client: Any, dataset_id: int, sample: str) -> bool:
+    from .._postgrest import queried
+
+    forms = sorted({sample, *(unicodedata.normalize(f, sample) for f in ("NFC", "NFD"))})
+
+    def one(query) -> list[dict[str, Any]]:
+        return queried("cells", lambda: query(
+            client.table("scrna_cells").select("replicate").eq("dataset_id", dataset_id)
+        ).limit(1).execute().data) or []
+
+    if one(lambda q: q.in_("replicate", forms)):
+        return True
+    return not any(r.get("replicate") is not None for r in one(lambda q: q))
 
 
 def _file_name(name: str) -> str:
