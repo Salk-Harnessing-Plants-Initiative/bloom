@@ -124,10 +124,10 @@ describe("ExpressionCockpit's Mapping report tab", () => {
     });
   }
 
-  it("comes first, before UMAP, when the dataset's run stored a report", async () => {
+  it("comes last, so the other tabs don't move when it arrives", async () => {
     await renderWith({ reportRun: Promise.resolve(4) });
     expect(tabNames()).toEqual([
-      "Mapping report", "UMAP", "Genes by cell type", "Differential expression", "GO & pathways",
+      "UMAP", "Genes by cell type", "Differential expression", "GO & pathways", "Mapping report",
     ]);
   });
 
@@ -164,6 +164,12 @@ describe("ExpressionCockpit's Mapping report tab", () => {
     await renderWith({ reportRun: Promise.resolve(4), initialTab: "report" });
     expect(isShown("report-body")).toBe(true);
     expect(isShown("umap-body")).toBe(false);
+  });
+
+  it("stays on UMAP when a link asks for the report but the run stored none", async () => {
+    await renderWith({ reportRun: Promise.resolve(null), initialTab: "report" });
+    expect(tabNames()).not.toContain("Mapping report");
+    expect(isShown("umap-body")).toBe(true);
   });
 
   it("doesn't pull the user off a tab they chose before the report was known", async () => {

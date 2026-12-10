@@ -41,12 +41,14 @@ const reports = vi.hoisted(() => ({
   stored: new Map<number, Map<string, string>>(),
   asked: [] as number[],
   hang: false,
+  fail: false,
 }));
 vi.mock("@/lib/rnaseq-reports", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/rnaseq-reports")>()),
   storedReports: async (_c: unknown, runId: number) => {
     reports.asked.push(runId);
     if (reports.hang) await new Promise(() => {});
+    if (reports.fail) throw new Error("fetch failed");
     return new Set(reports.stored.get(runId)?.keys() ?? []);
   },
   readReport: async (_c: unknown, runId: number, file: string) => {
@@ -72,6 +74,7 @@ async function renderPage(searchParams?: { tab?: string; gene?: string | string[
 beforeEach(() => {
   lookup.result = { data: null, error: null };
   reports.hang = false;
+  reports.fail = false;
 });
 afterEach(cleanup);
 
@@ -174,12 +177,29 @@ describe("the dataset page", () => {
       expect(reports.asked).toEqual([]);
     });
 
-    it("shows the page and the cockpit while storage has not answered", async () => {
+    it("shows the page, the cockpit and a QC placeholder while storage has not answered", async () => {
       reports.hang = true;
       lookup.result = fromRun({ rnaseq_run_id: 8 });
       await renderPage();
       expect(screen.getByTestId("cockpit")).toBeTruthy();
+      const placeholder = screen.getByRole("region", { name: "Quality control · Cell Ranger" });
+      expect(placeholder.textContent).toContain("Reading the run's reports…");
+    });
+
+    it("shows no QC placeholder for a dataset no run made", async () => {
+      reports.hang = true;
+      lookup.result = fromRun({});
+      await renderPage();
+      expect(screen.queryByText("Reading the run's reports…")).toBeNull();
+    });
+
+    it("keeps the page and drops only the QC section when reading the reports throws", async () => {
+      reports.fail = true;
+      lookup.result = fromRun({ rnaseq_run_id: 8 });
+      await renderPage();
+      expect(screen.getByTestId("cockpit")).toBeTruthy();
       expect(screen.queryByRole("region", { name: "Quality control · Cell Ranger" })).toBeNull();
+      await expect(cockpit.props?.reportRun).resolves.toBeNull();
     });
 
     it("tells the cockpit the run's report once it is known", async () => {

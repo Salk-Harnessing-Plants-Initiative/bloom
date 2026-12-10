@@ -16,7 +16,7 @@ import { ExpressionThemeProvider } from "@/components/expression-theme-provider"
 import type { DeFocus } from "@/components/expression-lib/de-types";
 
 type Tab = "report" | "umap" | "genes" | "de" | "go"; // | "correlation" | "download";
-const TABS: readonly Tab[] = ["report", "umap", "genes", "de", "go"];
+const TABS: readonly Tab[] = ["umap", "genes", "de", "go", "report"];
 const NO_GENES: readonly string[] = [];
 
 export interface ExpressionCockpitProps {
@@ -30,8 +30,8 @@ export interface ExpressionCockpitProps {
   genes?: readonly string[];
 }
 
-/** The tabs around a dataset: its mapping report (when its run stored one), UMAP, genes by cell
- * type, differential expression, and GO & pathways. */
+/** The tabs around a dataset: UMAP, genes by cell type, differential expression, GO & pathways,
+ * and its mapping report (when its run stored one). */
 export function ExpressionCockpit({
   datasetId,
   datasetName,
@@ -82,11 +82,6 @@ export function ExpressionCockpit({
     <div className="bg-white border border-stone-200 rounded-lg overflow-hidden">
       {/* Tab strip */}
       <div className="border-b border-stone-200 bg-white px-5 flex items-center gap-1 overflow-x-auto">
-        {reportRunId !== null && (
-          <TabBtn active={tab === "report"} onClick={() => open("report")}>
-            Mapping report
-          </TabBtn>
-        )}
         <TabBtn active={tab === "umap"} onClick={() => open("umap")}>
           UMAP
         </TabBtn>
@@ -99,6 +94,12 @@ export function ExpressionCockpit({
         <TabBtn active={tab === "go"} onClick={() => open("go")}>
           GO &amp; pathways
         </TabBtn>
+        {/* Last: it can arrive after the page, and must not move the other tabs. */}
+        {reportRunId !== null && (
+          <TabBtn active={tab === "report"} onClick={() => open("report")}>
+            Mapping report
+          </TabBtn>
+        )}
         {/*
         <TabBtn
           active={tab === "correlation"}
