@@ -8,6 +8,8 @@ and this project uses [PEP 440](https://peps.python.org/pep-0440/) versioning
 
 ## [Unreleased]
 
+## [0.1.0a22] - 2026-12-07 — dataset source; download one library
+
 ### Added
 
 - `genome variants upload <name>.vN <vcf>...` loads population VCFs onto a genome version as a
@@ -27,8 +29,8 @@ and this project uses [PEP 440](https://peps.python.org/pep-0440/) versioning
 - `scrna hdf5 download <dataset> --sample LIBRARY` writes one library's cells from a combined
   dataset, with the clusters and UMAP of the whole dataset and without the neighbour graph,
   after checking the stored file's fingerprint. A library Bloom doesn't hold is refused before
-  the download; if Bloom can't check in time, the downloaded file is checked instead. It reads only that library's rows, and refuses a file that keeps data in other
-  files.
+  the download; if Bloom can't check in time, the downloaded file is checked instead. It reads
+  only that library's rows, and refuses a file that keeps data in other files.
 
 ### Changed
 
