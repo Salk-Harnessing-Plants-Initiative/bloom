@@ -2,7 +2,7 @@
 /** The dataset page tells "no such dataset" apart from "the database failed". */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 
 /** What the dataset lookup answers in each test. */
 const lookup = vi.hoisted(() => ({
@@ -37,11 +37,16 @@ vi.mock("@/components/expression-cockpit", () => ({
 vi.mock("@/components/expression-dataset-banner", () => ({ default: () => null }));
 vi.mock("@/components/scientist-badge", () => ({ default: () => null }));
 // The reports each run stored, and the files read.
-const reports = vi.hoisted(() => ({ stored: new Map<number, Map<string, string>>(), asked: [] as number[] }));
+const reports = vi.hoisted(() => ({
+  stored: new Map<number, Map<string, string>>(),
+  asked: [] as number[],
+  hang: false,
+}));
 vi.mock("@/lib/rnaseq-reports", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/rnaseq-reports")>()),
   storedReports: async (_c: unknown, runId: number) => {
     reports.asked.push(runId);
+    if (reports.hang) await new Promise(() => {});
     return new Set(reports.stored.get(runId)?.keys() ?? []);
   },
   readReport: async (_c: unknown, runId: number, file: string) => {
@@ -54,16 +59,19 @@ vi.mock("@/lib/rnaseq-reports", async (importOriginal) => ({
 import Dataset from "./page";
 
 async function renderPage(searchParams?: { tab?: string; gene?: string | string[] }) {
-  render(
-    await Dataset({
-      params: Promise.resolve({ datasetId: "1", speciesId: "2" }),
-      searchParams: searchParams && Promise.resolve(searchParams),
-    }),
-  );
+  const page = await Dataset({
+    params: Promise.resolve({ datasetId: "1", speciesId: "2" }),
+    searchParams: searchParams && Promise.resolve(searchParams),
+  });
+  // Lets the run's reports, read without holding the page up, arrive.
+  await act(async () => {
+    render(page);
+  });
 }
 
 beforeEach(() => {
   lookup.result = { data: null, error: null };
+  reports.hang = false;
 });
 afterEach(cleanup);
 
@@ -164,6 +172,28 @@ describe("the dataset page", () => {
       await renderPage();
       expect(screen.queryByRole("region", { name: "Quality control · Cell Ranger" })).toBeNull();
       expect(reports.asked).toEqual([]);
+    });
+
+    it("shows the page and the cockpit while storage has not answered", async () => {
+      reports.hang = true;
+      lookup.result = fromRun({ rnaseq_run_id: 8 });
+      await renderPage();
+      expect(screen.getByTestId("cockpit")).toBeTruthy();
+      expect(screen.queryByRole("region", { name: "Quality control · Cell Ranger" })).toBeNull();
+    });
+
+    it("tells the cockpit the run's report once it is known", async () => {
+      reports.stored = new Map([[8, new Map([["web_summary.html", "<html/>"]])]]);
+      lookup.result = fromRun({ rnaseq_run_id: 8 });
+      await renderPage();
+      await expect(cockpit.props?.reportRun).resolves.toBe(8);
+    });
+
+    it("tells the cockpit there is no report when the run stored only metrics", async () => {
+      reports.stored = new Map([[8, new Map([["metrics_summary.csv", CSV]])]]);
+      lookup.result = fromRun({ rnaseq_run_id: 8 });
+      await renderPage();
+      await expect(cockpit.props?.reportRun).resolves.toBeNull();
     });
 
     it("shows nothing when the run stored no reports", async () => {

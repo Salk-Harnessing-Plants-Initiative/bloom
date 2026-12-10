@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { ExpressionView } from "@/components/expression-view";
 import DifferentialExpressionAnalysis from "@/components/expression-differential-analysis";
@@ -24,8 +24,8 @@ export interface ExpressionCockpitProps {
   datasetName: string;
   /** The tab to open on, e.g. "go" from a link; an unknown one opens UMAP. */
   initialTab?: string;
-  /** The run whose Cell Ranger report the Mapping report tab shows; no tab without one. */
-  reportRunId?: number | null;
+  /** The run whose Cell Ranger report the Mapping report tab shows, once known; no tab without one. */
+  reportRun?: Promise<number | null>;
   /** Genes named in the link (`?gene=`): Genes by cell type opens on them, UMAP on the first. */
   genes?: readonly string[];
 }
@@ -36,18 +36,40 @@ export function ExpressionCockpit({
   datasetId,
   datasetName,
   initialTab,
-  reportRunId = null,
+  reportRun,
   genes = NO_GENES,
 }: ExpressionCockpitProps) {
+  const [reportRunId, setReportRunId] = useState<number | null>(null);
   const available = TABS.filter((t) => t !== "report" || reportRunId !== null);
   const first = available.find((t) => t === initialTab) ?? "umap";
   const [tab, setTab] = useState<Tab>(first);
   // A tab stays on the page once opened, hidden while another shows, so it keeps its choices and data.
   const [opened, setOpened] = useState<ReadonlySet<Tab>>(() => new Set<Tab>([first]));
+  const chosen = useRef(false);
   const open = (next: Tab) => {
+    chosen.current = true;
     setTab(next);
     setOpened((prev) => (prev.has(next) ? prev : new Set(prev).add(next)));
   };
+  // The report tab arrives after the page: storage is read without holding the page up.
+  useEffect(() => {
+    if (!reportRun) return;
+    let current = true;
+    reportRun.then(
+      (runId) => {
+        if (!current) return;
+        setReportRunId(runId);
+        if (runId !== null && initialTab === "report" && !chosen.current) {
+          setTab("report");
+          setOpened((prev) => new Set(prev).add("report"));
+        }
+      },
+      () => {},
+    );
+    return () => {
+      current = false;
+    };
+  }, [reportRun, initialTab]);
   // The comparison the UMAP tab last asked the DE tab to show.
   const [deFocus, setDeFocus] = useState<DeFocus | null>(null);
   const showDe = (target: DeFocus) => {

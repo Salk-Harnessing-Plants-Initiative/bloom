@@ -1,3 +1,4 @@
+import { Suspense, use } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
@@ -69,7 +70,8 @@ export default async function Dataset({
   }
 
   const speciesName = dataset.species?.common_name ?? "";
-  const qc = await getRunQc(datasetRunId(dataset));
+  // Started, not awaited: the run's reports come from storage, which can take seconds.
+  const qc = getRunQc(datasetRunId(dataset));
 
   return (
     <div>
@@ -99,14 +101,16 @@ export default async function Dataset({
         </div>
       )}
 
-      {qc ? <ExpressionDatasetQc {...qc} /> : null}
+      <Suspense fallback={null}>
+        <RunQc qc={qc} />
+      </Suspense>
 
       <ExpressionCockpit
         datasetId={datasetIdNum}
         datasetName={dataset.name}
         initialTab={typeof tab === "string" ? tab : undefined}
         genes={parseGeneParam(gene)}
-        reportRunId={qc?.hasReport ? qc.runId : null}
+        reportRun={qc.then((q) => (q?.hasReport ? q.runId : null))}
       />
     </div>
   );
@@ -120,6 +124,12 @@ async function getDataset(datasetId: number) {
     .select("*, people(*), species(*)")
     .eq("id", datasetId)
     .maybeSingle();
+}
+
+/** The QC section, shown once the run's reports have been read. */
+function RunQc({ qc }: { qc: ReturnType<typeof getRunQc> }) {
+  const read = use(qc);
+  return read ? <ExpressionDatasetQc {...read} /> : null;
 }
 
 /** The Cell Ranger metrics and report of the run that made the dataset, or null for a dataset

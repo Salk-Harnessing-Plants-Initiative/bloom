@@ -6,7 +6,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 
 /** How many times each tab's body has been put on the page. */
 const mounts = vi.hoisted(() => ({ report: 0, umap: 0, genes: 0, de: 0, go: 0 }));
@@ -117,8 +117,15 @@ describe("ExpressionCockpit", () => {
 describe("ExpressionCockpit's Mapping report tab", () => {
   const tabNames = () => screen.getAllByRole("button").map((b) => b.textContent);
 
-  it("comes first, before UMAP, when the dataset's run stored a report", () => {
-    render(<ExpressionCockpit datasetId={1} datasetName="ds" reportRunId={4} />);
+  /** Renders the cockpit and lets the report lookup settle. */
+  async function renderWith(props: Partial<React.ComponentProps<typeof ExpressionCockpit>>) {
+    await act(async () => {
+      render(<ExpressionCockpit datasetId={1} datasetName="ds" {...props} />);
+    });
+  }
+
+  it("comes first, before UMAP, when the dataset's run stored a report", async () => {
+    await renderWith({ reportRun: Promise.resolve(4) });
     expect(tabNames()).toEqual([
       "Mapping report", "UMAP", "Genes by cell type", "Differential expression", "GO & pathways",
     ]);
@@ -130,8 +137,19 @@ describe("ExpressionCockpit's Mapping report tab", () => {
     expect(isShown("umap-body")).toBe(true);
   });
 
-  it("still opens on UMAP, and reads the report only once its tab is chosen", () => {
-    render(<ExpressionCockpit datasetId={1} datasetName="ds" reportRunId={4} />);
+  it("isn't there while the report lookup is pending, and the page still shows UMAP", () => {
+    render(<ExpressionCockpit datasetId={1} datasetName="ds" reportRun={new Promise(() => {})} />);
+    expect(tabNames()).not.toContain("Mapping report");
+    expect(isShown("umap-body")).toBe(true);
+  });
+
+  it("isn't there when the run stored no report", async () => {
+    await renderWith({ reportRun: Promise.resolve(null) });
+    expect(tabNames()).not.toContain("Mapping report");
+  });
+
+  it("still opens on UMAP, and reads the report only once its tab is chosen", async () => {
+    await renderWith({ reportRun: Promise.resolve(4) });
     expect(isShown("umap-body")).toBe(true);
     expect(screen.queryByTestId("report-body")).toBeNull();
     tab("Mapping report");
@@ -142,10 +160,20 @@ describe("ExpressionCockpit's Mapping report tab", () => {
     expect(mounts.report).toBe(1);
   });
 
-  it("opens on the report when a link names it", () => {
-    render(<ExpressionCockpit datasetId={1} datasetName="ds" reportRunId={4} initialTab="report" />);
+  it("opens on the report when a link names it", async () => {
+    await renderWith({ reportRun: Promise.resolve(4), initialTab: "report" });
     expect(isShown("report-body")).toBe(true);
-    expect(screen.queryByTestId("umap-body")).toBeNull();
+    expect(isShown("umap-body")).toBe(false);
+  });
+
+  it("doesn't pull the user off a tab they chose before the report was known", async () => {
+    let resolve: (runId: number | null) => void = () => {};
+    const reportRun = new Promise<number | null>((r) => (resolve = r));
+    render(<ExpressionCockpit datasetId={1} datasetName="ds" reportRun={reportRun} initialTab="report" />);
+    tab("GO & pathways");
+    await act(async () => resolve(4));
+    expect(tabNames()).toContain("Mapping report");
+    expect(isShown("go-body")).toBe(true);
   });
 
   it("hands the link's genes to Genes by cell type, and the first to the map", () => {
