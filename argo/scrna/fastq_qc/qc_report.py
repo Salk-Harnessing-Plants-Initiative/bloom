@@ -38,10 +38,14 @@ def main(qc_dir):
     with open(os.path.join(qc_dir, "qc_summary.json")) as f:
         s = json.load(f)
     guess = s["chemistry_guess"]
+    # Older summaries have no warnings or share_within_one_base.
+    warnings = s.get("warnings") or []
+    within_one_base = s.get("share_within_one_base")
+    result = "PROBLEMS FOUND" if not s["passed"] else "PASSED WITH WARNINGS" if warnings else "PASSED"
     lines = [
         f"# QC: {s['fastq_prefix']}",
         "",
-        f"**Result: {'PASSED' if s['passed'] else 'PROBLEMS FOUND'}**",
+        f"**Result: {result}**",
         "",
         "## Reads",
         "",
@@ -62,13 +66,12 @@ def main(qc_dir):
     if guess:
         lines.append(f"**{guess['kit']}** (`{guess['chemistry']}`): {guess['share_of_barcodes']:.0%} of sampled R1 "
                      f"barcodes are on the `{guess['file']}` list. Needs R1 of at least {guess['r1_needed']} bp.")
-        # Only a noisy run's named list has this share.
-        if "share_within_one_base" in guess:
-            lines.append(f"{guess['share_within_one_base']:.0%} are on the list or one base off, the errors Cell Ranger corrects.")
     elif named:
         lines.append("Fewer than half of the sampled R1 barcodes are on that list; see Problems.")
     else:
         lines.append("No guess: no 10x barcode list matched half of the sampled R1 barcodes.")
+    if within_one_base is not None:
+        lines.append(f"{within_one_base:.0%} are on the named list or one base off, at most what Cell Ranger can correct.")
     lines += ["", "| Barcode list | Kit | Share of barcodes |", "|---|---|---|"]
     lines += [f"| `{w['file']}` | {w['kit']} | {w['share_of_barcodes']:.1%} |" for w in s["whitelist_scores"]]
     if named:
@@ -78,9 +81,8 @@ def main(qc_dir):
 
     if s["problems"]:
         lines += ["## Problems", ""] + [f"- {p}" for p in s["problems"]] + [""]
-    # Older summaries have no warnings.
-    if s.get("warnings"):
-        lines += ["## Warnings", ""] + [f"- {w}" for w in s["warnings"]] + [""]
+    if warnings:
+        lines += ["## Warnings", ""] + [f"- {w}" for w in warnings] + [""]
 
     lines += ["## FastQC", "", "Judge quality on R2. R1 is barcode + UMI, so several checks flag it on every 10x run.", ""]
     for name, checks in fastqc_verdicts(qc_dir).items():

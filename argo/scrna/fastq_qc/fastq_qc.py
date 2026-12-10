@@ -86,65 +86,76 @@ def read_stats(path, max_reads, keep_barcodes=0):
     return stats, barcodes
 
 
+def read_whitelist(path, keep=None):
+    """A 10x barcode list's entries; only those in keep, if given."""
+    opener = gzip.open if path.endswith(".gz") else open
+    with opener(path, "rt") as f:
+        return {entry for entry in (line.strip() for line in f) if entry and (keep is None or entry in keep)}
+
+
 def guess_chemistry(barcodes, whitelist_dir):
-    """Share of sampled barcodes found in each 10x list, best first; guess = best if share >= 0.5."""
+    """Sampled barcodes found in each 10x list, best first; guess = best if share >= 0.5."""
     sampled = set(barcodes)
     scores = []
     for whitelist in WHITELISTS:
-        path = os.path.join(whitelist_dir, whitelist["file"])
-        opener = gzip.open if path.endswith(".gz") else open
-        with opener(path, "rt") as f:
-            found = {line.strip() for line in f if line.strip() in sampled}
-        share = sum(bc in found for bc in barcodes) / len(barcodes) if barcodes else 0
-        scores.append({**whitelist, "share_of_barcodes": round(share, 3)})
+        found = read_whitelist(os.path.join(whitelist_dir, whitelist["file"]), keep=sampled)
+        on_list = sum(bc in found for bc in barcodes)
+        share = on_list / len(barcodes) if barcodes else 0
+        scores.append({**whitelist, "barcodes_on_list": on_list, "share_of_barcodes": round(share, 3)})
     scores.sort(key=lambda s: s["share_of_barcodes"], reverse=True)
     guess = scores[0] if scores[0]["share_of_barcodes"] >= MIN_SHARE_FOR_GUESS else None
     return guess, scores
 
 
-def share_within_one_base(barcodes, path):
-    """Share of barcodes on the list or one base off an entry, the errors Cell Ranger corrects."""
-    opener = gzip.open if path.endswith(".gz") else open
-    with opener(path, "rt") as f:
-        listed = {line.strip() for line in f if line.strip()}
+def count_within_one_base(barcodes, listed):
+    """Barcodes on the list or one base off an entry: at most what Cell Ranger can correct."""
 
-    def near(bc):
+    def on_or_one_off(bc):
         return bc in listed or any(
             bc[:i] + base + bc[i + 1:] in listed for i in range(len(bc)) for base in "ACGT" if base != bc[i]
         )
 
-    hits = {bc for bc in set(barcodes) if near(bc)}
-    return sum(bc in hits for bc in barcodes) / len(barcodes) if barcodes else 0
+    hits = {bc for bc in set(barcodes) if on_or_one_off(bc)}
+    return sum(bc in hits for bc in barcodes)
 
 
 def expected_chemistry(chemistry, scores, barcodes, whitelist_dir):
-    """(guess, problem, warning) for the chemistry the run names. Its list is the guess when it holds
-    at least half the barcodes, or, with a warning, when it is clearly the reads' list but the
-    sequencing is noisy; else a problem naming the chemistry and the list that matched best."""
+    """(guess, problem, warning, share within one base) for the chemistry the run names. Its list is
+    the guess when it holds at least half the barcodes, or, with a warning, when it beats every other
+    list by MIN_MARGIN_OVER_OTHER_LISTS and MIN_SHARE_WITHIN_ONE_BASE are on it or one base off (a
+    noisy run of the right kit); else a problem saying why. The share is None when not computed."""
     named = next((s for s in scores if s["chemistry"] == chemistry), None)
     if named is None:
-        return None, f"no barcode list for the chemistry the run names ({chemistry})", None
+        return None, f"no barcode list for the chemistry the run names ({chemistry})", None, None
     if named["share_of_barcodes"] >= MIN_SHARE_FOR_GUESS:
-        return named, None, None
-    others = max((s["share_of_barcodes"] for s in scores if s is not named), default=0)
-    if named["share_of_barcodes"] > 0 and named["share_of_barcodes"] >= MIN_MARGIN_OVER_OTHER_LISTS * others:
-        near = round(share_within_one_base(barcodes, os.path.join(whitelist_dir, named["file"])), 3)
-        named["share_within_one_base"] = near
-        if near >= MIN_SHARE_WITHIN_ONE_BASE:
-            return named, None, (
-                f"only {named['share_of_barcodes']:.0%} of barcodes are exactly on the {named['kit']} list, "
-                f"but {near:.0%} are within one base and no other list comes close; the sequencing looks "
-                f"noisy, so expect fewer cells"
-            )
+        return named, None, None, None
+    failed = (
+        f"the run names {chemistry} ({named['kit']}), but only {named['share_of_barcodes']:.0%} "
+        f"of barcodes are on its list"
+    )
     best = scores[0]
     if best is not named and best["share_of_barcodes"] >= MIN_SHARE_FOR_GUESS:
-        matched = f"the reads match {best['kit']} ({best['share_of_barcodes']:.0%})"
-    else:
-        matched = "no 10x barcode list matches half of them"
-    return None, (
-        f"the run names {chemistry} ({named['kit']}), but only {named['share_of_barcodes']:.0%} "
-        f"of barcodes are on its list; {matched}"
-    ), None
+        return None, f"{failed}; the reads match {best['kit']} ({best['share_of_barcodes']:.0%})", None, None
+    if named["barcodes_on_list"] == 0:
+        return None, f"{failed}; no 10x barcode list matches half of them", None, None
+    runner_up = max((s for s in scores if s is not named), key=lambda s: s["barcodes_on_list"], default=None)
+    if runner_up and named["barcodes_on_list"] < MIN_MARGIN_OVER_OTHER_LISTS * runner_up["barcodes_on_list"]:
+        return None, (
+            f"{failed}; {runner_up['kit']} matches {runner_up['share_of_barcodes']:.1%}, so its list is not "
+            f"clearly the reads' (it needs {MIN_MARGIN_OVER_OTHER_LISTS}x any other list)"
+        ), None, None
+    listed = read_whitelist(os.path.join(whitelist_dir, named["file"]))
+    near = count_within_one_base(barcodes, listed) / len(barcodes)
+    if near < MIN_SHARE_WITHIN_ONE_BASE:
+        return None, (
+            f"{failed}; {near:.0%} are on it or one base off, under the {MIN_SHARE_WITHIN_ONE_BASE:.0%} "
+            f"a noisy run of the right kit needs"
+        ), None, round(near, 3)
+    return named, None, (
+        f"only {named['share_of_barcodes']:.0%} of barcodes are exactly on the {named['kit']} list, but "
+        f"{near:.0%} are on it or one base off and no other list comes close, so R1 looks noisy: expect "
+        f"fewer cells, and UMI errors may inflate counts per cell"
+    ), round(near, 3)
 
 
 def undetectable_guess(guess):
@@ -205,9 +216,11 @@ def main():
                 problems.append(f"lane {lane}: R1 has {r1_reads} reads but R2 has {r2_reads}")
 
     guess, scores = guess_chemistry(barcodes, args.whitelist_dir)
-    warnings = []
+    warnings, within_one_base = [], None
     if args.expect_chemistry:
-        guess, mismatch, warning = expected_chemistry(args.expect_chemistry, scores, barcodes, args.whitelist_dir)
+        guess, mismatch, warning, within_one_base = expected_chemistry(
+            args.expect_chemistry, scores, barcodes, args.whitelist_dir
+        )
         if mismatch:
             problems.append(mismatch)
         if warning:
@@ -231,6 +244,8 @@ def main():
         "chemistry_named": args.expect_chemistry or None,
         "chemistry_guess": guess,
         "whitelist_scores": scores,
+        # The named list's share on it or one base off; only computed for a noisy run of that kit.
+        "share_within_one_base": within_one_base,
         "cellranger_chemistry": detected,
         "problems": problems,
         "warnings": warnings,

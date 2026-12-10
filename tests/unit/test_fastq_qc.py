@@ -167,6 +167,7 @@ def test_reads_off_the_named_list_fail_naming_the_choice_and_the_best_match(tmp_
         "the reads match 3' v3/v3.1 (100%)"
     ]
     assert summary["chemistry_guess"] is None
+    assert summary["warnings"] == []
 
 
 def test_reads_on_no_list_say_so_rather_than_name_a_best_match(tmp_path):
@@ -212,13 +213,13 @@ OFF_EVERY_LIST = "T" * 16
 V3_BARCODE = "CCCCCCCCCCCCCCCC"
 
 
-def reads_with(tmp_path: Path, barcodes: list[str]) -> Path:
+def reads_with(tmp_path: Path, barcodes: list[str], r1_length: int = 28) -> Path:
     """One lane whose R1 reads start with these barcodes, in order."""
     fastqs = tmp_path / "fastq"
     fastqs.mkdir()
     with gzip.open(fastqs / "s_S1_L001_R1_001.fastq.gz", "wt") as f:
         for n, bc in enumerate(barcodes):
-            f.write(f"@r{n}\n{bc}{'C' * 12}\n+\n{'I' * 28}\n")
+            f.write(f"@r{n}\n{bc}{'C' * (r1_length - 16)}\n+\n{'I' * r1_length}\n")
     write_fastq(fastqs / "s_S1_L001_R2_001.fastq.gz", len(barcodes), 90)
     return fastqs
 
@@ -238,46 +239,92 @@ def lists_with(tmp_path: Path, entries: dict[str, str]) -> Path:
     return folder
 
 
-def test_one_base_off_counts_but_two_bases_off_does_not(tmp_path):
-    path = tmp_path / "list.txt.gz"
-    with gzip.open(path, "wt") as f:
-        f.write(f"{BARCODE}\n")
+ARC_ONLY = {"737K-arc-v1.txt.gz": BARCODE}
+ARC_AND_V3 = {"737K-arc-v1.txt.gz": BARCODE, "3M-february-2018_TRU.txt.gz": V3_BARCODE}
+
+
+def named_arc(tmp_path: Path, barcodes: list[str], entries: dict[str, str], *extra: str) -> dict:
+    return run_qc(reads_with(tmp_path, barcodes, *extra), lists_with(tmp_path, entries), tmp_path / "out",
+                  "--expect-chemistry", "ARC-v1")
+
+
+def test_one_base_off_counts_but_two_bases_off_does_not():
     barcodes = [BARCODE, *ONE_OFF, TWO_OFF, OFF_EVERY_LIST, "N" + BARCODE[1:]]
-    assert fastq_qc.share_within_one_base(barcodes, str(path)) == 5 / 7
+    assert fastq_qc.count_within_one_base(barcodes, {BARCODE}) == 5
+    assert fastq_qc.count_within_one_base([], {BARCODE}) == 0
 
 
 def test_a_noisy_run_of_the_named_kit_passes_with_a_warning(tmp_path):
-    barcodes = [BARCODE] * 12 + ONE_OFF * 7 + [OFF_EVERY_LIST] * 67
-    lists = lists_with(tmp_path, {"737K-arc-v1.txt.gz": BARCODE})
-    summary = run_qc(reads_with(tmp_path, barcodes), lists, tmp_path / "out", "--expect-chemistry", "ARC-v1")
+    summary = named_arc(tmp_path, [BARCODE] * 12 + ONE_OFF * 7 + [OFF_EVERY_LIST] * 67, ARC_ONLY)
     assert summary["passed"], summary["problems"]
     assert summary["chemistry_guess"]["chemistry"] == "ARC-v1"
-    assert summary["chemistry_guess"]["share_within_one_base"] == 0.33
+    assert summary["share_within_one_base"] == 0.33
+    assert all("share_within_one_base" not in s for s in summary["whitelist_scores"])
     assert summary["warnings"] == [
-        "only 12% of barcodes are exactly on the Multiome GEX list, but 33% are within one base and "
-        "no other list comes close; the sequencing looks noisy, so expect fewer cells"
+        "only 12% of barcodes are exactly on the Multiome GEX list, but 33% are on it or one base off and "
+        "no other list comes close, so R1 looks noisy: expect fewer cells, and UMI errors may inflate "
+        "counts per cell"
     ]
 
 
-def test_a_noisy_run_fails_when_another_list_comes_within_ten_times(tmp_path):
-    barcodes = [BARCODE] * 12 + ONE_OFF * 7 + [V3_BARCODE] * 2 + [OFF_EVERY_LIST] * 65
-    lists = lists_with(tmp_path, {"737K-arc-v1.txt.gz": BARCODE, "3M-february-2018_TRU.txt.gz": V3_BARCODE})
-    summary = run_qc(reads_with(tmp_path, barcodes), lists, tmp_path / "out", "--expect-chemistry", "ARC-v1")
+def test_the_warning_is_printed(tmp_path):
+    reads = reads_with(tmp_path, [BARCODE] * 12 + ONE_OFF * 7 + [OFF_EVERY_LIST] * 67)
+    out = subprocess.run(
+        [sys.executable, str(SCRIPT), "--fastq-dir", str(reads), "--whitelist-dir", str(lists_with(tmp_path, ARC_ONLY)),
+         "--out-dir", str(tmp_path / "out"), "--expect-chemistry", "ARC-v1"],
+        capture_output=True, text=True, check=True,
+    ).stdout
+    assert "WARNING: only 12% of barcodes are exactly on the Multiome GEX list" in out
+
+
+def test_a_runner_up_exactly_ten_times_lower_passes(tmp_path):
+    summary = named_arc(tmp_path, [BARCODE] * 20 + [V3_BARCODE] * 2 + [OFF_EVERY_LIST] * 78, ARC_AND_V3)
+    assert summary["passed"], summary["problems"]
+    assert summary["warnings"]
+
+
+def test_a_runner_up_just_within_ten_times_fails_and_says_so(tmp_path):
+    summary = named_arc(tmp_path, [BARCODE] * 19 + [V3_BARCODE] * 2 + [OFF_EVERY_LIST] * 79, ARC_AND_V3)
     assert not summary["passed"]
     assert summary["warnings"] == []
+    assert summary["share_within_one_base"] is None
     assert summary["problems"] == [
-        "the run names ARC-v1 (Multiome GEX), but only 12% of barcodes are on its list; "
+        "the run names ARC-v1 (Multiome GEX), but only 19% of barcodes are on its list; 3' v3/v3.1 matches "
+        "2.0%, so its list is not clearly the reads' (it needs 10x any other list)"
+    ]
+
+
+def test_exactly_a_tenth_within_one_base_passes(tmp_path):
+    summary = named_arc(tmp_path, [BARCODE] * 4 + ONE_OFF * 2 + [OFF_EVERY_LIST] * 90, ARC_ONLY)
+    assert summary["passed"], summary["problems"]
+    assert summary["share_within_one_base"] == 0.1
+
+
+def test_under_a_tenth_within_one_base_fails_and_says_so(tmp_path):
+    summary = named_arc(tmp_path, [BARCODE] * 3 + ONE_OFF * 2 + [OFF_EVERY_LIST] * 91, ARC_ONLY)
+    assert not summary["passed"]
+    assert summary["warnings"] == []
+    assert summary["share_within_one_base"] == 0.09
+    assert summary["problems"] == [
+        "the run names ARC-v1 (Multiome GEX), but only 3% of barcodes are on its list; 9% are on it or one "
+        "base off, under the 10% a noisy run of the right kit needs"
+    ]
+
+
+def test_no_exact_match_fails_even_with_many_one_base_off(tmp_path):
+    summary = named_arc(tmp_path, ONE_OFF * 17 + [OFF_EVERY_LIST] * 49, ARC_ONLY)
+    assert not summary["passed"]
+    assert summary["share_within_one_base"] is None
+    assert summary["problems"] == [
+        "the run names ARC-v1 (Multiome GEX), but only 0% of barcodes are on its list; "
         "no 10x barcode list matches half of them"
     ]
 
 
-def test_a_run_under_a_tenth_within_one_base_fails(tmp_path):
-    barcodes = [BARCODE] * 3 + ONE_OFF * 2 + [OFF_EVERY_LIST] * 91
-    lists = lists_with(tmp_path, {"737K-arc-v1.txt.gz": BARCODE})
-    summary = run_qc(reads_with(tmp_path, barcodes), lists, tmp_path / "out", "--expect-chemistry", "ARC-v1")
-    assert not summary["passed"]
-    assert summary["warnings"] == []
-    assert summary["whitelist_scores"][0]["share_within_one_base"] == 0.09
+def test_a_noisy_run_with_short_r1_still_fails_on_length(tmp_path):
+    summary = named_arc(tmp_path, [BARCODE] * 12 + ONE_OFF * 7 + [OFF_EVERY_LIST] * 67, ARC_ONLY, 26)
+    assert summary["warnings"]
+    assert summary["problems"] == ["shortest R1 is 26 bp but Multiome GEX needs 28 bp"]
 
 
 def test_without_a_named_chemistry_a_noisy_run_still_fails(tmp_path):
@@ -286,6 +333,7 @@ def test_without_a_named_chemistry_a_noisy_run_still_fails(tmp_path):
     summary = run_qc(reads_with(tmp_path, barcodes), lists, tmp_path / "out")
     assert summary["problems"] == ["could not guess the chemistry: no barcode list matched half the reads"]
     assert summary["warnings"] == []
+    assert summary["share_within_one_base"] is None
 
 
 def test_every_lists_share_is_printed(tmp_path):
