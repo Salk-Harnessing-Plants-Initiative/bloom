@@ -55,8 +55,9 @@ def test_a_named_run_off_its_list_points_to_the_problem_not_to_no_list(tmp_path)
 
 def test_a_noisy_named_run_lists_its_warning(tmp_path):
     warning = "only 12% of barcodes are exactly on the Multiome GEX list, but 33% are within one base"
-    text = readme(tmp_path, chemistry_named="ARC-v1", chemistry_guess={**ARC, "share_of_barcodes": 0.12},
-                  warnings=[warning])
+    guess = {**ARC, "share_of_barcodes": 0.12, "share_within_one_base": 0.34}
+    text = readme(tmp_path, chemistry_named="ARC-v1", chemistry_guess=guess, warnings=[warning])
+    assert "34% are on the list or one base off, the errors Cell Ranger corrects." in text
     assert f"## Warnings\n\n- {warning}" in text
     assert "## Problems" not in text
 

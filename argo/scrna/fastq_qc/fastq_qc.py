@@ -29,6 +29,7 @@ BARCODE_LENGTH = 16
 MIN_SHARE_FOR_GUESS = 0.5
 # A named chemistry under half on its list still passes, with a warning, when its list is clearly
 # the reads' (a noisy run of the right kit): this share within one base, and this margin over the rest.
+# Random 16-mers fall within one base of a list under 1% of the time (737K) or ~3% (3M).
 MIN_SHARE_WITHIN_ONE_BASE = 0.1
 MIN_MARGIN_OVER_OTHER_LISTS = 10
 # Chemistries Cell Ranger's auto-detection can't pick, with the form's name for each.

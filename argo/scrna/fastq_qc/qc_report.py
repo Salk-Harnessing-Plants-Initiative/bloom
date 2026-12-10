@@ -62,6 +62,9 @@ def main(qc_dir):
     if guess:
         lines.append(f"**{guess['kit']}** (`{guess['chemistry']}`): {guess['share_of_barcodes']:.0%} of sampled R1 "
                      f"barcodes are on the `{guess['file']}` list. Needs R1 of at least {guess['r1_needed']} bp.")
+        # Only a noisy run's named list has this share.
+        if "share_within_one_base" in guess:
+            lines.append(f"{guess['share_within_one_base']:.0%} are on the list or one base off, the errors Cell Ranger corrects.")
     elif named:
         lines.append("Fewer than half of the sampled R1 barcodes are on that list; see Problems.")
     else:
