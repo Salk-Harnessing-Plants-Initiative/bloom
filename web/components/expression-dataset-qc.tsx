@@ -48,3 +48,18 @@ export default function ExpressionDatasetQc({
     </section>
   );
 }
+
+/** Holds the QC section's place while the run's reports are read, so the page doesn't jump. */
+export function ExpressionDatasetQcPlaceholder() {
+  return (
+    <section
+      aria-labelledby="dataset-qc"
+      className="mb-6 min-h-[10rem] rounded-md border border-stone-200 bg-white p-4"
+    >
+      <h2 id="dataset-qc" className="mb-3 text-xs uppercase tracking-widest text-stone-500">
+        Quality control · Cell Ranger
+      </h2>
+      <p className="text-sm italic text-stone-400">Reading the run&apos;s reports…</p>
+    </section>
+  );
+}

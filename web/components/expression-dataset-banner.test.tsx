@@ -69,3 +69,17 @@ describe("the dataset banner's incomplete-upload notice", () => {
     expect(screen.queryByRole("note")).toBeNull();
   });
 });
+
+describe("the dataset banner's stats", () => {
+  it("reads neither the cells nor the cell-type tables", async () => {
+    await renderBanner({});
+    expect(db.calls.map((c) => c.table)).not.toContain("scrna_cells");
+    expect(db.calls.map((c) => c.table)).not.toContain("scrna_clusters");
+  });
+
+  it("shows no cluster count", async () => {
+    await renderBanner({});
+    expect(screen.queryByText("clusters")).toBeNull();
+    expect(screen.getByText("cells")).toBeTruthy();
+  });
+});
