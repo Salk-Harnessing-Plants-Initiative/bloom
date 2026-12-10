@@ -202,6 +202,92 @@ def test_multiome_reads_not_named_as_multiome_fail_before_the_count(tmp_path):
     ]
 
 
+# --------------------------------------------------------------------------- #
+# A named chemistry on noisy reads: barcodes one base off, as Cell Ranger corrects
+# --------------------------------------------------------------------------- #
+
+ONE_OFF = ["T" + BARCODE[1:], BARCODE[:7] + "T" + BARCODE[8:], BARCODE[:15] + "G"]
+TWO_OFF = "TT" + BARCODE[2:]
+OFF_EVERY_LIST = "T" * 16
+V3_BARCODE = "CCCCCCCCCCCCCCCC"
+
+
+def reads_with(tmp_path: Path, barcodes: list[str]) -> Path:
+    """One lane whose R1 reads start with these barcodes, in order."""
+    fastqs = tmp_path / "fastq"
+    fastqs.mkdir()
+    with gzip.open(fastqs / "s_S1_L001_R1_001.fastq.gz", "wt") as f:
+        for n, bc in enumerate(barcodes):
+            f.write(f"@r{n}\n{bc}{'C' * 12}\n+\n{'I' * 28}\n")
+    write_fastq(fastqs / "s_S1_L001_R2_001.fastq.gz", len(barcodes), 90)
+    return fastqs
+
+
+def lists_with(tmp_path: Path, entries: dict[str, str]) -> Path:
+    """Every list QC reads; a list named in `entries` holds that barcode, the rest only G's."""
+    folder = tmp_path / "barcodes"
+    folder.mkdir()
+    for whitelist in fastq_qc.WHITELISTS:
+        path = folder / whitelist["file"]
+        text = f"{entries.get(whitelist['file'], 'G' * 16)}\n"
+        if path.suffix == ".gz":
+            with gzip.open(path, "wt") as f:
+                f.write(text)
+        else:
+            path.write_text(text)
+    return folder
+
+
+def test_one_base_off_counts_but_two_bases_off_does_not(tmp_path):
+    path = tmp_path / "list.txt.gz"
+    with gzip.open(path, "wt") as f:
+        f.write(f"{BARCODE}\n")
+    barcodes = [BARCODE, *ONE_OFF, TWO_OFF, OFF_EVERY_LIST, "N" + BARCODE[1:]]
+    assert fastq_qc.share_within_one_base(barcodes, str(path)) == 5 / 7
+
+
+def test_a_noisy_run_of_the_named_kit_passes_with_a_warning(tmp_path):
+    barcodes = [BARCODE] * 12 + ONE_OFF * 7 + [OFF_EVERY_LIST] * 67
+    lists = lists_with(tmp_path, {"737K-arc-v1.txt.gz": BARCODE})
+    summary = run_qc(reads_with(tmp_path, barcodes), lists, tmp_path / "out", "--expect-chemistry", "ARC-v1")
+    assert summary["passed"], summary["problems"]
+    assert summary["chemistry_guess"]["chemistry"] == "ARC-v1"
+    assert summary["chemistry_guess"]["share_within_one_base"] == 0.33
+    assert summary["warnings"] == [
+        "only 12% of barcodes are exactly on the Multiome GEX list, but 33% are within one base and "
+        "no other list comes close; the sequencing looks noisy, so expect fewer cells"
+    ]
+
+
+def test_a_noisy_run_fails_when_another_list_comes_within_ten_times(tmp_path):
+    barcodes = [BARCODE] * 12 + ONE_OFF * 7 + [V3_BARCODE] * 2 + [OFF_EVERY_LIST] * 65
+    lists = lists_with(tmp_path, {"737K-arc-v1.txt.gz": BARCODE, "3M-february-2018_TRU.txt.gz": V3_BARCODE})
+    summary = run_qc(reads_with(tmp_path, barcodes), lists, tmp_path / "out", "--expect-chemistry", "ARC-v1")
+    assert not summary["passed"]
+    assert summary["warnings"] == []
+    assert summary["problems"] == [
+        "the run names ARC-v1 (Multiome GEX), but only 12% of barcodes are on its list; "
+        "no 10x barcode list matches half of them"
+    ]
+
+
+def test_a_run_under_a_tenth_within_one_base_fails(tmp_path):
+    barcodes = [BARCODE] * 3 + ONE_OFF * 2 + [OFF_EVERY_LIST] * 91
+    lists = lists_with(tmp_path, {"737K-arc-v1.txt.gz": BARCODE})
+    summary = run_qc(reads_with(tmp_path, barcodes), lists, tmp_path / "out", "--expect-chemistry", "ARC-v1")
+    assert not summary["passed"]
+    assert summary["warnings"] == []
+    assert summary["whitelist_scores"][0]["share_within_one_base"] == 0.09
+
+
+def test_without_a_named_chemistry_a_noisy_run_still_fails(tmp_path):
+    barcodes = [BARCODE] * 12 + ONE_OFF * 7 + [OFF_EVERY_LIST] * 67
+    lists = lists_with(tmp_path, {"3M-february-2018_TRU.txt.gz": BARCODE})
+    summary = run_qc(reads_with(tmp_path, barcodes), lists, tmp_path / "out")
+    assert summary["problems"] == ["could not guess the chemistry: no barcode list matched half the reads"]
+    assert summary["warnings"] == []
+
+
 def test_every_lists_share_is_printed(tmp_path):
     lists = barcode_lists(tmp_path, "3M-february-2018_TRU.txt.gz")
     out = subprocess.run(

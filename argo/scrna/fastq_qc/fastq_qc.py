@@ -27,6 +27,10 @@ WHITELISTS = [
 ]
 BARCODE_LENGTH = 16
 MIN_SHARE_FOR_GUESS = 0.5
+# A named chemistry under half on its list still passes, with a warning, when its list is clearly
+# the reads' (a noisy run of the right kit): this share within one base, and this margin over the rest.
+MIN_SHARE_WITHIN_ONE_BASE = 0.1
+MIN_MARGIN_OVER_OTHER_LISTS = 10
 # Chemistries Cell Ranger's auto-detection can't pick, with the form's name for each.
 MUST_BE_NAMED = {"ARC-v1": "10x Multiome — RNA part"}
 
@@ -97,14 +101,40 @@ def guess_chemistry(barcodes, whitelist_dir):
     return guess, scores
 
 
-def expected_chemistry(chemistry, scores):
-    """The named chemistry's list as the guess when it holds at least half the barcodes; else a
-    problem naming the chemistry and the list that matched best."""
+def share_within_one_base(barcodes, path):
+    """Share of barcodes on the list or one base off an entry, the errors Cell Ranger corrects."""
+    opener = gzip.open if path.endswith(".gz") else open
+    with opener(path, "rt") as f:
+        listed = {line.strip() for line in f if line.strip()}
+
+    def near(bc):
+        return bc in listed or any(
+            bc[:i] + base + bc[i + 1:] in listed for i in range(len(bc)) for base in "ACGT" if base != bc[i]
+        )
+
+    hits = {bc for bc in set(barcodes) if near(bc)}
+    return sum(bc in hits for bc in barcodes) / len(barcodes) if barcodes else 0
+
+
+def expected_chemistry(chemistry, scores, barcodes, whitelist_dir):
+    """(guess, problem, warning) for the chemistry the run names. Its list is the guess when it holds
+    at least half the barcodes, or, with a warning, when it is clearly the reads' list but the
+    sequencing is noisy; else a problem naming the chemistry and the list that matched best."""
     named = next((s for s in scores if s["chemistry"] == chemistry), None)
     if named is None:
-        return None, f"no barcode list for the chemistry the run names ({chemistry})"
+        return None, f"no barcode list for the chemistry the run names ({chemistry})", None
     if named["share_of_barcodes"] >= MIN_SHARE_FOR_GUESS:
-        return named, None
+        return named, None, None
+    others = max((s["share_of_barcodes"] for s in scores if s is not named), default=0)
+    if named["share_of_barcodes"] > 0 and named["share_of_barcodes"] >= MIN_MARGIN_OVER_OTHER_LISTS * others:
+        near = round(share_within_one_base(barcodes, os.path.join(whitelist_dir, named["file"])), 3)
+        named["share_within_one_base"] = near
+        if near >= MIN_SHARE_WITHIN_ONE_BASE:
+            return named, None, (
+                f"only {named['share_of_barcodes']:.0%} of barcodes are exactly on the {named['kit']} list, "
+                f"but {near:.0%} are within one base and no other list comes close; the sequencing looks "
+                f"noisy, so expect fewer cells"
+            )
     best = scores[0]
     if best is not named and best["share_of_barcodes"] >= MIN_SHARE_FOR_GUESS:
         matched = f"the reads match {best['kit']} ({best['share_of_barcodes']:.0%})"
@@ -113,7 +143,7 @@ def expected_chemistry(chemistry, scores):
     return None, (
         f"the run names {chemistry} ({named['kit']}), but only {named['share_of_barcodes']:.0%} "
         f"of barcodes are on its list; {matched}"
-    )
+    ), None
 
 
 def undetectable_guess(guess):
@@ -174,10 +204,13 @@ def main():
                 problems.append(f"lane {lane}: R1 has {r1_reads} reads but R2 has {r2_reads}")
 
     guess, scores = guess_chemistry(barcodes, args.whitelist_dir)
+    warnings = []
     if args.expect_chemistry:
-        guess, mismatch = expected_chemistry(args.expect_chemistry, scores)
+        guess, mismatch, warning = expected_chemistry(args.expect_chemistry, scores, barcodes, args.whitelist_dir)
         if mismatch:
             problems.append(mismatch)
+        if warning:
+            warnings.append(warning)
     elif not guess:
         problems.append("could not guess the chemistry: no barcode list matched half the reads")
     elif undetectable_guess(guess):
@@ -199,6 +232,7 @@ def main():
         "whitelist_scores": scores,
         "cellranger_chemistry": detected,
         "problems": problems,
+        "warnings": warnings,
         "passed": not problems,
     }
 
@@ -218,6 +252,8 @@ def main():
     print("chemistry guess:", f"{guess['kit']} ({guess['share_of_barcodes']:.0%} of barcodes)" if guess else "none")
     if detected:
         print("cellranger picked:", detected["name"], "- matches guess" if detected["matches_guess"] else "- DOES NOT match guess")
+    for warning in warnings:
+        print("WARNING:", warning)
     for problem in problems:
         print("PROBLEM:", problem)
     return 0 if not problems else 1

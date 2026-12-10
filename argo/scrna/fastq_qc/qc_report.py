@@ -75,6 +75,9 @@ def main(qc_dir):
 
     if s["problems"]:
         lines += ["## Problems", ""] + [f"- {p}" for p in s["problems"]] + [""]
+    # Older summaries have no warnings.
+    if s.get("warnings"):
+        lines += ["## Warnings", ""] + [f"- {w}" for w in s["warnings"]] + [""]
 
     lines += ["## FastQC", "", "Judge quality on R2. R1 is barcode + UMI, so several checks flag it on every 10x run.", ""]
     for name, checks in fastqc_verdicts(qc_dir).items():

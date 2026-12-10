@@ -53,6 +53,14 @@ def test_a_named_run_off_its_list_points_to_the_problem_not_to_no_list(tmp_path)
     assert f"- {problem}" in text
 
 
+def test_a_noisy_named_run_lists_its_warning(tmp_path):
+    warning = "only 12% of barcodes are exactly on the Multiome GEX list, but 33% are within one base"
+    text = readme(tmp_path, chemistry_named="ARC-v1", chemistry_guess={**ARC, "share_of_barcodes": 0.12},
+                  warnings=[warning])
+    assert f"## Warnings\n\n- {warning}" in text
+    assert "## Problems" not in text
+
+
 def test_a_summary_from_before_named_chemistries_still_reads(tmp_path):
     summary = {"chemistry_guess": {**V3, "share_of_barcodes": 0.9}}
     base_text = readme(tmp_path, **summary)
