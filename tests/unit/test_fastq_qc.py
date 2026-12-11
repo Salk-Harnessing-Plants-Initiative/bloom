@@ -174,8 +174,7 @@ def test_reads_on_no_list_say_so_rather_than_name_a_best_match(tmp_path):
     lists = barcode_lists(tmp_path, "none")
     summary = run_qc(one_lane(tmp_path), lists, tmp_path / "out", "--expect-chemistry", "ARC-v1")
     assert summary["problems"] == [
-        "the run names ARC-v1 (Multiome GEX), but only 0% of barcodes are on its list; "
-        "no 10x barcode list matches half of them"
+        "the run names ARC-v1 (Multiome GEX), but no barcode is exactly on its list"
     ]
 
 
@@ -289,8 +288,9 @@ def test_a_runner_up_just_within_ten_times_fails_and_says_so(tmp_path):
     assert summary["warnings"] == []
     assert summary["share_within_one_base"] is None
     assert summary["problems"] == [
-        "the run names ARC-v1 (Multiome GEX), but only 19% of barcodes are on its list; 3' v3/v3.1 matches "
-        "2.0%, so its list is not clearly the reads' (it needs 10x any other list)"
+        "the run names ARC-v1 (Multiome GEX), but only 19% of barcodes are on its list; 3' v3/v3.1's list "
+        "holds 2 of the 100 sampled barcodes to 19 on it, so the Multiome GEX list is not clearly the "
+        "reads' (it needs 10x any other list)"
     ]
 
 
@@ -316,8 +316,7 @@ def test_no_exact_match_fails_even_with_many_one_base_off(tmp_path):
     assert not summary["passed"]
     assert summary["share_within_one_base"] is None
     assert summary["problems"] == [
-        "the run names ARC-v1 (Multiome GEX), but only 0% of barcodes are on its list; "
-        "no 10x barcode list matches half of them"
+        "the run names ARC-v1 (Multiome GEX), but no barcode is exactly on its list"
     ]
 
 

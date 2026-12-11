@@ -137,12 +137,13 @@ def expected_chemistry(chemistry, scores, barcodes, whitelist_dir):
     if best is not named and best["share_of_barcodes"] >= MIN_SHARE_FOR_GUESS:
         return None, f"{failed}; the reads match {best['kit']} ({best['share_of_barcodes']:.0%})", None, None
     if named["barcodes_on_list"] == 0:
-        return None, f"{failed}; no 10x barcode list matches half of them", None, None
+        return None, f"the run names {chemistry} ({named['kit']}), but no barcode is exactly on its list", None, None
     runner_up = max((s for s in scores if s is not named), key=lambda s: s["barcodes_on_list"], default=None)
     if runner_up and named["barcodes_on_list"] < MIN_MARGIN_OVER_OTHER_LISTS * runner_up["barcodes_on_list"]:
         return None, (
-            f"{failed}; {runner_up['kit']} matches {runner_up['share_of_barcodes']:.1%}, so its list is not "
-            f"clearly the reads' (it needs {MIN_MARGIN_OVER_OTHER_LISTS}x any other list)"
+            f"{failed}; {runner_up['kit']}'s list holds {runner_up['barcodes_on_list']:,} of the "
+            f"{len(barcodes):,} sampled barcodes to {named['barcodes_on_list']:,} on it, so the {named['kit']} list is "
+            f"not clearly the reads' (it needs {MIN_MARGIN_OVER_OTHER_LISTS}x any other list)"
         ), None, None
     listed = read_whitelist(os.path.join(whitelist_dir, named["file"]))
     near = count_within_one_base(barcodes, listed) / len(barcodes)
