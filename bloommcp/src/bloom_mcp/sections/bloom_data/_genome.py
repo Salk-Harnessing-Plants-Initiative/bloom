@@ -4,6 +4,8 @@ on, and browser links."""
 from __future__ import annotations
 
 import os
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -66,20 +68,26 @@ def open_build(genome: str) -> Opened:
             "read by region.",
             remedy="Tell the user; the Bloom team can build it with bloomctl genome index.",
         )
-    try:
+    with cache_errors(version.label):
         folder = genome_cache.ready_dir(build, _ports.file_reader())
+    return Opened(version=version, build=build, folder=folder)
+
+
+@contextmanager
+def cache_errors(label: str) -> Iterator[None]:
+    """Fetch problems of `label`'s cached files as errors Claude can act on."""
+    try:
+        yield
     except genome_cache.GenomePreparing:
         raise BloomMCPError(
             code="tool_error",
-            message=f"Bloom is preparing {version.label}'s files for reading (first "
-            "use).",
+            message=f"Bloom is preparing {label}'s files for reading (first use).",
             remedy="Ask again in a minute.",
         ) from None
     except genome_cache.GenomeFileProblem as exc:
         raise BloomMCPError(
-            code="tool_error", message=f"{version.label}: {exc}", remedy=exc.remedy
+            code="tool_error", message=f"{label}: {exc}", remedy=exc.remedy
         ) from None
-    return Opened(version=version, build=build, folder=folder)
 
 
 def browser_link(version: Version, loc: str) -> str | None:

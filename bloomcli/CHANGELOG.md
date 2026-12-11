@@ -12,6 +12,13 @@ and this project uses [PEP 440](https://peps.python.org/pep-0440/) versioning
 
 ### Added
 
+- `genome variants upload <name>.vN <vcf>...` loads population VCFs onto a genome version as a
+  variant set: genotypes only, sites filtered (`PASS`, minor allele ≥ 5%, ≤ 20% missing by
+  default; `--min-maf`, `--max-missing`, `--all-sites`, `--keep-samples`), written as bgzip
+  pieces under 500 MB with `.csi` indexes. Contigs, sort order and REF alleles are checked
+  against the version's browser build first; `--accessions` links samples to Bloom accessions;
+  `--dry-run` reports what would be stored. `genome variants list` and `download` show and fetch
+  sets.
 - `scrna hdf5 upload --origin hpi|public [--accession ID] [--citation TEXT]` records where a
   dataset's data came from in `metadata.source`, so the dataset list shows "Public" for a
   public study; `public` needs `--accession` or `--citation`. The source is recorded when the
