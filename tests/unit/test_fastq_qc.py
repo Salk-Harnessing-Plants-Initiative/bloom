@@ -175,7 +175,7 @@ def test_reads_on_no_list_say_so_rather_than_name_a_best_match(tmp_path):
     summary = run_qc(one_lane(tmp_path), lists, tmp_path / "out", "--expect-chemistry", "ARC-v1")
     assert summary["problems"] == [
         "the run names ARC-v1 (Multiome GEX), but only 0% of barcodes are on its list; "
-        "no 10x barcode list matches half of them"
+        "with no exact match, one base off is not counted"
     ]
 
 
@@ -317,7 +317,7 @@ def test_no_exact_match_fails_even_with_many_one_base_off(tmp_path):
     assert summary["share_within_one_base"] is None
     assert summary["problems"] == [
         "the run names ARC-v1 (Multiome GEX), but only 0% of barcodes are on its list; "
-        "no 10x barcode list matches half of them"
+        "with no exact match, one base off is not counted"
     ]
 
 

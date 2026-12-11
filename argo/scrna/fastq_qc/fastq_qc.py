@@ -137,7 +137,7 @@ def expected_chemistry(chemistry, scores, barcodes, whitelist_dir):
     if best is not named and best["share_of_barcodes"] >= MIN_SHARE_FOR_GUESS:
         return None, f"{failed}; the reads match {best['kit']} ({best['share_of_barcodes']:.0%})", None, None
     if named["barcodes_on_list"] == 0:
-        return None, f"{failed}; no 10x barcode list matches half of them", None, None
+        return None, f"{failed}; with no exact match, one base off is not counted", None, None
     runner_up = max((s for s in scores if s is not named), key=lambda s: s["barcodes_on_list"], default=None)
     if runner_up and named["barcodes_on_list"] < MIN_MARGIN_OVER_OTHER_LISTS * runner_up["barcodes_on_list"]:
         return None, (
