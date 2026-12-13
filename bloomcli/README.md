@@ -55,6 +55,10 @@ docker run --rm ghcr.io/salk-harnessing-plants-initiative/bloomctl:staging \
 - **[write]** `bloomctl genome index <name>.vN` — build a ready version's files for the
   genome browser and record its genes. Needs `pip install 'bloomctl[genome-index]'`. See
   [below](#bloomctl-genome-index).
+- **[write]** `bloomctl genome variants upload <name>.vN <vcf>...` / **[read]** `bloomctl
+  genome variants list` and `download` — load a population VCF onto a genome version as a
+  variant set (genotypes only, filtered sites, indexed pieces), and list or fetch sets. Needs
+  `pip install 'bloomctl[genome-index]'`. See [below](#bloomctl-genome-variants).
 - **[write]** `bloomctl genome annotation upload <file>` / **[read]** `bloomctl genome
   annotation download <name>.vN --out <file>` — record a genome version's GO and pathway
   annotation (a `bloom-annotation/1` file from the GO and pathway workflow) as its next build, or
@@ -1042,6 +1046,49 @@ bloomctl genome index tair10_araport11.v2 -p staging
 - `--workdir` chooses where the files are built (a temporary folder by default); use a folder
   only you can write to. The unzipped GFF3 is kept there while it is sorted.
 - Needs a writer (`bloom_writer`) or the pipeline's (`bloom_workflows`) login.
+
+## `bloomctl genome variants`
+
+A variant set is a population's genotypes on one genome version: one or more multi-sample VCFs
+(e.g. one per chromosome), stored as bgzip pieces with `.csi` indexes under
+`<genome>/v<N>/variants/s<S>/`, read by region. A version may hold several sets.
+
+```bash
+pip install 'bloomctl[genome-index]'      # htslib, through pysam
+bloomctl genome variants upload sbicolor.btx623.hpiv3.v1 Chr01.vcf.gz Chr02.vcf.gz \
+    --name "Sorghum diversity panel" --accessions samples.tsv --dry-run -p staging
+bloomctl genome variants list sbicolor.btx623.hpiv3
+bloomctl genome variants download sbicolor.btx623.hpiv3.v1 --set 1 --to panel/
+```
+
+- **Genotypes only.** Each sample keeps its `GT` call; depths and likelihoods (`AD`, `DP`, `GQ`,
+  `PL`, `GL` …) are dropped. INFO, QUAL and FILTER are kept.
+- **Filters, on by default:** FILTER `PASS` (or `.`); minor allele at least `--min-maf` (0.05)
+  of the called allele copies; at most `--max-missing` (0.2) of allele copies uncalled.
+  `--all-sites` keeps every site. `--keep-samples <file>` (one name per line) keeps only those
+  samples, and frequencies are counted over them. The filters used are stored on the set and in
+  each piece's `##bloom_filters` header line.
+- **`--dry-run`** checks and filters into the work folder, prints the sites kept per contig and
+  the size it would store, and sends nothing. Any login can run it.
+- **Checked against the genome**, using the version's browser build (run `genome index` first):
+  every contig the VCF names must be the genome's, with the same length; records must be sorted
+  by position, each contig in one run; and the REF of the first 1,000 records of each contig
+  must match the genome's sequence. More than 1% differing means another assembly, and the
+  upload stops; a few are listed on stderr. The pieces' contig lines are the genome's.
+- **Accessions.** `--accessions` is a TSV with the header `sample<TAB>accession`; each accession
+  must already be in Bloom. Samples it leaves out are stored with no accession.
+- **Source.** `--citation`, `--doi` and `--source-url` are optional; Claude names them when it
+  reads the set.
+- **Pieces** are cut at about 200 MB, well inside the bucket's 500 MB limit, and each piece's
+  contigs are recorded so Claude fetches only the pieces it reads. Ctrl-C or a stop signal
+  removes the temporary files; after the set started it also abandons it. A set name a ready set
+  holds is refused; an unfinished one exits `4`, and `--replace-unfinished` abandons yours.
+- Exit codes: `0` loaded; `3` the VCF can't be stored or Bloom refused the set; `4` an unfinished
+  set of that name; `1` a network or server error, worth retrying; `2` a usage error. The one
+  line on stdout is the set, its samples, variants and pieces.
+- `upload` needs a writer (`bloom_writer`) login; `list` and `download` any login.
+  `download` writes the pieces and `samples.tsv` (sample, accession), each checked against
+  Bloom's record, and never overwrites a different file.
 
 ## Access & roles
 

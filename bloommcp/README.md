@@ -40,7 +40,10 @@ Installable `uv` package under `src/bloom_mcp/`:
   (`_genome.py`, `data_access/genome_cache.py`, `genome_files.py`, `json_files.py`).
   `gene_orthologs` places a gene's orthogroup members in Bloom's genomes and compares their
   proteins with the query's (`data_access/genome_orthologs.py`); gene answers name the
-  orthogroup (`_orthologs.py`).
+  orthogroup (`_orthologs.py`). `genome_variants` reads a version's variant set (VCF
+  pieces from `bloomctl genome variants upload`) by region or gene, fetching only the pieces
+  that hold the asked contig into the same cache (`data_access/genome_variants.py`,
+  `variant_files.py`).
 - `bloom_mcp.tools` — shared helpers only (`_ports`, `_qc_shared`, `_consumer_utils`),
   not tools themselves
 - `bloom_mcp.manifest` — versioned, append-only analysis-artifact manifest/bookkeeping

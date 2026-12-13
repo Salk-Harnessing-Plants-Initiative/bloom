@@ -131,6 +131,10 @@ TABLE_NOTES: dict[str, str] = {
         "ortho_group is the gene's orthogroup: genes sharing it are its orthologs. To place "
         "them in Bloom's genomes and compare their proteins, use gene_orthologs."
     ),
+    "genome_variant_sets": (
+        "Each row is one set of genetic variants (VCF) of a genome version, loaded with "
+        "the filters it names. For variants in a region or gene use genome_variants."
+    ),
     "genome_annotation_builds": (
         "Each row is one annotation file of a genome version. For genes' terms with names "
         "use gene_annotation; to read the file itself, read_json with this table and the "

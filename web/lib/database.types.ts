@@ -2363,6 +2363,116 @@ export type Database = {
           },
         ]
       }
+      genome_variant_samples: {
+        Row: {
+          accession_id: number | null
+          sample_name: string
+          variant_set_id: number
+        }
+        Insert: {
+          accession_id?: number | null
+          sample_name: string
+          variant_set_id: number
+        }
+        Update: {
+          accession_id?: number | null
+          sample_name?: string
+          variant_set_id?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "genome_variant_samples_accession_id_fkey"
+            columns: ["accession_id"]
+            isOneToOne: false
+            referencedRelation: "accessions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "genome_variant_samples_variant_set_id_fkey"
+            columns: ["variant_set_id"]
+            isOneToOne: false
+            referencedRelation: "genome_variant_sets"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      genome_variant_sets: {
+        Row: {
+          citation: string | null
+          cli_version: string
+          created_at: string
+          created_by: string
+          description: string | null
+          doi: string | null
+          files: Json | null
+          filters: Json
+          folder: string
+          id: number
+          name: string
+          ready_at: string | null
+          sample_count: number | null
+          set_number: number
+          source_url: string | null
+          status: string
+          variant_count: number | null
+          version_id: number
+          withdrawn_at: string | null
+          withdrawn_reason: string | null
+        }
+        Insert: {
+          citation?: string | null
+          cli_version: string
+          created_at?: string
+          created_by: string
+          description?: string | null
+          doi?: string | null
+          files?: Json | null
+          filters: Json
+          folder: string
+          id?: number
+          name: string
+          ready_at?: string | null
+          sample_count?: number | null
+          set_number: number
+          source_url?: string | null
+          status?: string
+          variant_count?: number | null
+          version_id: number
+          withdrawn_at?: string | null
+          withdrawn_reason?: string | null
+        }
+        Update: {
+          citation?: string | null
+          cli_version?: string
+          created_at?: string
+          created_by?: string
+          description?: string | null
+          doi?: string | null
+          files?: Json | null
+          filters?: Json
+          folder?: string
+          id?: number
+          name?: string
+          ready_at?: string | null
+          sample_count?: number | null
+          set_number?: number
+          source_url?: string | null
+          status?: string
+          variant_count?: number | null
+          version_id?: number
+          withdrawn_at?: string | null
+          withdrawn_reason?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "genome_variant_sets_version_id_fkey"
+            columns: ["version_id"]
+            isOneToOne: false
+            referencedRelation: "genome_reference_versions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       gravi_experiments: {
         Row: {
           accession_id: number | null
@@ -5417,6 +5527,10 @@ export type Database = {
         Args: { p_build_id: number }
         Returns: boolean
       }
+      abandon_genome_variant_set: {
+        Args: { p_set_id: number }
+        Returns: boolean
+      }
       abandon_genome_version: {
         Args: { p_version_id: number }
         Returns: boolean
@@ -5427,6 +5541,10 @@ export type Database = {
       }
       add_genome_browser_genes: {
         Args: { p_build_id: number; p_genes: Json }
+        Returns: number
+      }
+      add_genome_variant_samples: {
+        Args: { p_samples: Json; p_set_id: number }
         Returns: number
       }
       add_species: {
@@ -5680,6 +5798,15 @@ export type Database = {
         Args: { p_build_id: number; p_files: Json; p_gene_count: number }
         Returns: number
       }
+      finish_genome_variant_set: {
+        Args: {
+          p_files: Json
+          p_sample_count: number
+          p_set_id: number
+          p_variant_count: number
+        }
+        Returns: number
+      }
       finish_genome_version: {
         Args: {
           p_fasta_bytes: number
@@ -5709,6 +5836,7 @@ export type Database = {
         }[]
       }
       genome_browser_files_ok: { Args: { p_files: Json }; Returns: boolean }
+      genome_variant_files_ok: { Args: { p_files: Json }; Returns: boolean }
       genome_name_ok: { Args: { p_name: string }; Returns: boolean }
       get_experiment_summary_counts: {
         Args: { experiment_id_?: number; run_id_?: string; source_id_?: number }
@@ -5987,6 +6115,7 @@ export type Database = {
       }
       may_upload_annotation_file: { Args: { p_name: string }; Returns: boolean }
       may_upload_browser_file: { Args: { p_name: string }; Returns: boolean }
+      may_upload_variant_file: { Args: { p_name: string }; Returns: boolean }
       may_upload_enrichment_file: { Args: { p_name: string }; Returns: boolean }
       member_may_upload_genome_file: {
         Args: { p_name: string; p_owner_id: string }
@@ -6151,6 +6280,23 @@ export type Database = {
           folder: string
         }[]
       }
+      start_genome_variant_set: {
+        Args: {
+          p_citation?: string
+          p_cli_version: string
+          p_description?: string
+          p_doi?: string
+          p_filters: Json
+          p_name: string
+          p_source_url?: string
+          p_version_id: number
+        }
+        Returns: {
+          folder: string
+          set_number: number
+          variant_set_id: number
+        }[]
+      }
       start_genome_version: {
         Args: {
           p_annotation?: string
@@ -6207,6 +6353,10 @@ export type Database = {
       }
       withdraw_genome_browser_build: {
         Args: { p_build_id: number; p_reason: string }
+        Returns: undefined
+      }
+      withdraw_genome_variant_set: {
+        Args: { p_reason: string; p_set_id: number }
         Returns: undefined
       }
       workflows_may_load_scrna_dataset: {

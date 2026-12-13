@@ -50,13 +50,13 @@ class Built:
     notes: list[str] = field(default_factory=list)
 
 
-def require_htslib() -> Any:
+def require_htslib(command: str = "genome index") -> Any:
     """pysam, which carries htslib; a clear instruction when the extra isn't installed."""
     try:
         import pysam
     except ImportError as exc:
         raise click.ClickException(
-            f"`genome index` needs htslib, which comes with an optional extra: {INSTALL_HINT}"
+            f"`{command}` needs htslib, which comes with an optional extra: {INSTALL_HINT}"
         ) from exc
     return pysam
 

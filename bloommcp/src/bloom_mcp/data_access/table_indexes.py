@@ -51,6 +51,8 @@ SORTABLE_COLUMNS: dict[str, frozenset[str]] = {
         "genome_browser_genes": "browser_build_id gene_id",
         "genome_reference_versions": "genome_id id",
         "genome_references": "id name",
+        "genome_variant_samples": "accession_id variant_set_id",
+        "genome_variant_sets": "folder id version_id",
         "gravi_experiments": "id species_id",
         "gravi_images": "id scan_id",
         "gravi_plate_video_jobs": "experiment_id id status",
