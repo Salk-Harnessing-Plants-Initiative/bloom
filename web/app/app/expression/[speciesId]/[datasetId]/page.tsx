@@ -1,3 +1,4 @@
+import { Suspense, use } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
@@ -8,7 +9,7 @@ import Mixpanel from "mixpanel";
 import ScientistBadge from "@/components/scientist-badge";
 import { ExpressionCockpit } from "@/components/expression-cockpit";
 import ExpressionDatasetBanner from "@/components/expression-dataset-banner";
-import ExpressionDatasetQc from "@/components/expression-dataset-qc";
+import ExpressionDatasetQc, { ExpressionDatasetQcPlaceholder } from "@/components/expression-dataset-qc";
 import { datasetRunId } from "@/components/expression-dataset-origin";
 import { parseGeneParam } from "@/components/expression-lib/linked-genes";
 import { METRICS_SUMMARY, WEB_SUMMARY, keyMetrics, parseMetrics, readReport, storedReports } from "@/lib/rnaseq-reports";
@@ -69,7 +70,9 @@ export default async function Dataset({
   }
 
   const speciesName = dataset.species?.common_name ?? "";
-  const qc = await getRunQc(datasetRunId(dataset));
+  // Started, not awaited: the run's reports come from storage, which can take seconds.
+  const runId = datasetRunId(dataset);
+  const qc = getRunQc(runId);
 
   return (
     <div>
@@ -99,14 +102,16 @@ export default async function Dataset({
         </div>
       )}
 
-      {qc ? <ExpressionDatasetQc {...qc} /> : null}
+      <Suspense fallback={runId !== null ? <ExpressionDatasetQcPlaceholder /> : null}>
+        <RunQc qc={qc} />
+      </Suspense>
 
       <ExpressionCockpit
         datasetId={datasetIdNum}
         datasetName={dataset.name}
         initialTab={typeof tab === "string" ? tab : undefined}
         genes={parseGeneParam(gene)}
-        reportRunId={qc?.hasReport ? qc.runId : null}
+        reportRun={qc.then((q) => (q?.hasReport ? q.runId : null))}
       />
     </div>
   );
@@ -122,10 +127,25 @@ async function getDataset(datasetId: number) {
     .maybeSingle();
 }
 
+/** The QC section, shown once the run's reports have been read. */
+function RunQc({ qc }: { qc: ReturnType<typeof getRunQc> }) {
+  const read = use(qc);
+  return read ? <ExpressionDatasetQc {...read} /> : null;
+}
+
 /** The Cell Ranger metrics and report of the run that made the dataset, or null for a dataset
- * no run made (or one whose run stored none). */
+ * no run made, one whose run stored none, or when they can't be read. */
 async function getRunQc(runId: number | null) {
   if (runId === null) return null;
+  try {
+    return await readRunQc(runId);
+  } catch (err) {
+    console.error(`dataset QC: couldn't read run ${runId}'s reports`, err);
+    return null;
+  }
+}
+
+async function readRunQc(runId: number) {
   const supabase = await createServerSupabaseClient();
   const stored = await storedReports(supabase, runId);
   if (stored.size === 0) return null;

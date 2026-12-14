@@ -130,7 +130,8 @@ docker run --rm ghcr.io/salk-harnessing-plants-initiative/bloomctl:staging \
   its cells into Bloom, after checking both and showing what will happen; asks first
   (`--yes` in scripts, `--dry-run` to check only). See below.
 - **[read]** `bloomctl scrna hdf5 download <dataset>` — fetch a dataset's AnnData file,
-  by name, id or `--checksum`, checked against its fingerprint (see below).
+  by name, id or `--checksum`, checked against its fingerprint; `--sample` writes one
+  library's cells (see below).
 - **[read]** `bloomctl scrna hdf5 list [search]` — the dataset files storage holds, each
   with its size and the dataset that points at it; `--file` says whether one local
   file is already stored. `--output csv|json` for machine-readable output.
@@ -554,6 +555,7 @@ bloomctl scrna hdf5 upload my_dataset.h5ad --name "My dataset" \
 bloomctl scrna hdf5 download "MYB41 transgene" -p staging            # → MYB41_transgene.h5ad
 bloomctl scrna hdf5 download 14 --out myb41.h5ad -p staging          # by id
 bloomctl scrna hdf5 download --checksum 82278a…a54f -p staging       # by fingerprint
+bloomctl scrna hdf5 download "Gala 2021" --sample rep1 -p staging    # → Gala_2021_rep1.h5ad
 bloomctl scrna hdf5 list -p staging                                  # what is stored
 bloomctl scrna hdf5 list myb41 -p staging                            # by dataset name
 bloomctl scrna hdf5 list --file myb41_transgene_load.h5ad -p staging # is this one stored?
@@ -791,7 +793,25 @@ and one of a column it already has replaces that column's values.
 `--run-id ID` is for the RNA-seq pipeline, which loads each Cell Ranger run's result signed in
 as `bloom_workflows`. It records the run on the dataset it creates, so the run can be linked to
 it, and refuses to continue a dataset another run, or a person, started. An upload without it
-works as before.
+works as before. `--group-attempt ID` does the same for a combined run group's attempt; give
+one or the other.
+
+`--origin hpi|public`, with `--accession` and `--citation`, records where the data came from in
+the dataset's `metadata.source`; the dataset list shows "Public" or "HPI" from it. `--origin
+public` needs `--accession` or `--citation`. Without `--origin` nothing is recorded and the
+dataset shows as HPI. The source is recorded when the dataset is registered: a later load can't
+change it or add one (an interrupted load is resumed with the values it recorded), so a missing
+or wrong source is corrected by an admin in `metadata.source`.
+
+`download --sample LIBRARY` writes only the cells whose sample column (the one the dataset was
+loaded with) is exactly `LIBRARY`, after the stored file's fingerprint is checked. Only those
+cells' rows are read, so it needs memory for that library alone. The cells keep the clusters,
+UMAP and differential expression of the whole dataset; the neighbour graph is removed, so run
+neighbours again before clustering them on their own. `uns['bloom_subset']` records the
+dataset, its fingerprint, the sample column and the library. A library Bloom's cells don't
+hold is refused before anything is downloaded; one the file doesn't hold writes nothing and
+names those it does. It refuses a file that keeps data in other files, and never replaces an
+existing file.
 
 `--de-key KEY` loads a differential expression stored in the file with the dataset: each
 `--annotation` cluster against the rest, as scanpy's `sc.tl.rank_genes_groups(adata,

@@ -30,20 +30,9 @@ async function fetchBannerData(datasetId: number) {
   const species = Array.isArray(dataset.species) ? dataset.species[0] : dataset.species;
   const scientist = Array.isArray(dataset.people) ? dataset.people[0] : dataset.people;
 
-  const cellsRes = await supabase
-    .from("scrna_cells")
-    .select("cluster_id")
-    .eq("dataset_id", datasetId)
-    .limit(500000);
-
-  const clusterIds = new Set<string>();
-  for (const row of cellsRes.data ?? []) {
-    if (row.cluster_id) clusterIds.add(row.cluster_id);
-  }
-  const clusters = clusterIds.size || null;
   const reads = await fetchReadsSource(supabase, datasetRunId(dataset));
 
-  return { dataset, species, scientist, clusters, reads, incomplete: isIncompleteUpload(dataset) };
+  return { dataset, species, scientist, reads, incomplete: isIncompleteUpload(dataset) };
 }
 
 /** Where the reads of the run that made the dataset came from; null for a dataset no run made,
@@ -84,7 +73,7 @@ export default async function ExpressionDatasetBanner({ datasetId }: Props) {
   const data = await fetchBannerData(datasetId);
   if (!data) return null;
 
-  const { dataset, species, scientist, clusters, reads, incomplete } = data;
+  const { dataset, species, scientist, reads, incomplete } = data;
   const assemblyAnnotation =
     dataset.assembly || dataset.annotation
       ? `${dataset.assembly ?? "—"} / ${dataset.annotation ?? "—"}`
@@ -127,7 +116,6 @@ export default async function ExpressionDatasetBanner({ datasetId }: Props) {
 
           <div className="mt-3 flex items-center gap-2 flex-wrap">
             <StatPill label="cells" value={formatCount(dataset.n_cells)} />
-            <StatPill label="clusters" value={formatCount(clusters)} />
             <StatPill label="assembly / annotation" value={assemblyAnnotation} />
             <StatPill label="strain" value={dataset.strain ?? "—"} />
           </div>

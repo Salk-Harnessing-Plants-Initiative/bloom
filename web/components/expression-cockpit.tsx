@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { ExpressionView } from "@/components/expression-view";
 import DifferentialExpressionAnalysis from "@/components/expression-differential-analysis";
@@ -16,7 +16,7 @@ import { ExpressionThemeProvider } from "@/components/expression-theme-provider"
 import type { DeFocus } from "@/components/expression-lib/de-types";
 
 type Tab = "report" | "umap" | "genes" | "de" | "go"; // | "correlation" | "download";
-const TABS: readonly Tab[] = ["report", "umap", "genes", "de", "go"];
+const TABS: readonly Tab[] = ["umap", "genes", "de", "go", "report"];
 const NO_GENES: readonly string[] = [];
 
 export interface ExpressionCockpitProps {
@@ -24,30 +24,52 @@ export interface ExpressionCockpitProps {
   datasetName: string;
   /** The tab to open on, e.g. "go" from a link; an unknown one opens UMAP. */
   initialTab?: string;
-  /** The run whose Cell Ranger report the Mapping report tab shows; no tab without one. */
-  reportRunId?: number | null;
+  /** The run whose Cell Ranger report the Mapping report tab shows, once known; no tab without one. */
+  reportRun?: Promise<number | null>;
   /** Genes named in the link (`?gene=`): Genes by cell type opens on them, UMAP on the first. */
   genes?: readonly string[];
 }
 
-/** The tabs around a dataset: its mapping report (when its run stored one), UMAP, genes by cell
- * type, differential expression, and GO & pathways. */
+/** The tabs around a dataset: UMAP, genes by cell type, differential expression, GO & pathways,
+ * and its mapping report (when its run stored one). */
 export function ExpressionCockpit({
   datasetId,
   datasetName,
   initialTab,
-  reportRunId = null,
+  reportRun,
   genes = NO_GENES,
 }: ExpressionCockpitProps) {
+  const [reportRunId, setReportRunId] = useState<number | null>(null);
   const available = TABS.filter((t) => t !== "report" || reportRunId !== null);
   const first = available.find((t) => t === initialTab) ?? "umap";
   const [tab, setTab] = useState<Tab>(first);
   // A tab stays on the page once opened, hidden while another shows, so it keeps its choices and data.
   const [opened, setOpened] = useState<ReadonlySet<Tab>>(() => new Set<Tab>([first]));
+  const chosen = useRef(false);
   const open = (next: Tab) => {
+    chosen.current = true;
     setTab(next);
     setOpened((prev) => (prev.has(next) ? prev : new Set(prev).add(next)));
   };
+  // The report tab arrives after the page: storage is read without holding the page up.
+  useEffect(() => {
+    if (!reportRun) return;
+    let current = true;
+    reportRun.then(
+      (runId) => {
+        if (!current) return;
+        setReportRunId(runId);
+        if (runId !== null && initialTab === "report" && !chosen.current) {
+          setTab("report");
+          setOpened((prev) => new Set(prev).add("report"));
+        }
+      },
+      () => {},
+    );
+    return () => {
+      current = false;
+    };
+  }, [reportRun, initialTab]);
   // The comparison the UMAP tab last asked the DE tab to show.
   const [deFocus, setDeFocus] = useState<DeFocus | null>(null);
   const showDe = (target: DeFocus) => {
@@ -60,11 +82,6 @@ export function ExpressionCockpit({
     <div className="bg-white border border-stone-200 rounded-lg overflow-hidden">
       {/* Tab strip */}
       <div className="border-b border-stone-200 bg-white px-5 flex items-center gap-1 overflow-x-auto">
-        {reportRunId !== null && (
-          <TabBtn active={tab === "report"} onClick={() => open("report")}>
-            Mapping report
-          </TabBtn>
-        )}
         <TabBtn active={tab === "umap"} onClick={() => open("umap")}>
           UMAP
         </TabBtn>
@@ -77,6 +94,12 @@ export function ExpressionCockpit({
         <TabBtn active={tab === "go"} onClick={() => open("go")}>
           GO &amp; pathways
         </TabBtn>
+        {/* Last: it can arrive after the page, and must not move the other tabs. */}
+        {reportRunId !== null && (
+          <TabBtn active={tab === "report"} onClick={() => open("report")}>
+            Mapping report
+          </TabBtn>
+        )}
         {/*
         <TabBtn
           active={tab === "correlation"}
