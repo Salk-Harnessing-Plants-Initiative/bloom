@@ -275,7 +275,7 @@ async function getSpeciesWithExperiments(
   const { data, error } = await (supabase as unknown as SupabaseClient<unknown>)
     .from("species")
     .select(
-      "id, common_name, gravi_experiments!inner(id, name, system_name, cyl_scientists(scientist_name, email), accessions(name), gravi_scan_sessions(id, scan_mode, started_at, total_cycles, duration_seconds, actual_duration_seconds, phenotypers(first_name, last_name)), gravi_scans(plate_id, wave_number, cycle_number, gravi_scan_sessions(scan_mode), gravi_scan_metadata_accession(wave_number)))",
+      "id, common_name, gravi_experiments!inner(id, name, system_name, cyl_scientists(scientist_name, email), accessions(name), gravi_scan_sessions(id, scan_mode, started_at, total_cycles, duration_seconds, actual_duration_seconds, phenotypers(first_name, last_name)), gravi_scans(plate_id, wave_number, cycle_number, gravi_scan_sessions(scan_mode)))",
     )
     .eq("id", speciesId)
     .single();

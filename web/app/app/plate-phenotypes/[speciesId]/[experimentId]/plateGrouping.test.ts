@@ -111,7 +111,7 @@ describe("groupByWave", () => {
 });
 
 describe("scanWave", () => {
-  it("prefers the metadata wave over the scan's own wave_number", () => {
+  it("uses the scan's own wave_number, as the plate page does, when the metadata differs", () => {
     const s = scan({
       plate_id: "Plate_1",
       wave_number: 9,
@@ -122,11 +122,10 @@ describe("scanWave", () => {
         gravi_scan_metadata_sections: [],
       },
     });
-    expect(scanWave(s)).toBe(3);
+    expect(scanWave(s)).toBe(9);
   });
 
-  it("falls back to the scan wave_number, then null", () => {
-    expect(scanWave(scan({ plate_id: "Plate_1", wave_number: 4 }))).toBe(4);
+  it("is null when the scan has no wave_number", () => {
     expect(scanWave(scan({ plate_id: "Plate_1" }))).toBeNull();
   });
 });

@@ -30,7 +30,6 @@ export interface ModeScan {
 export interface PlateKeyScan {
   plate_id: string | null;
   wave_number: number | null;
-  gravi_scan_metadata_accession: { wave_number: number | null } | null;
 }
 
 export interface ScanRow extends ModeScan {
@@ -62,10 +61,10 @@ export interface WaveGroup {
   plates: PlateGroup[];
 }
 
-// A scan's wave: prefer the registered metadata wave, fall back to the scan's
-// own wave_number, else null ("no wave").
+// A scan's wave is its own wave_number, the column the plate page, the videos
+// and bloomctl read; null means "no wave".
 export function scanWave(scan: PlateKeyScan): number | null {
-  return scan.gravi_scan_metadata_accession?.wave_number ?? scan.wave_number ?? null;
+  return scan.wave_number ?? null;
 }
 
 // Splits one plate's scans into time-series captures and single scans. A scan
