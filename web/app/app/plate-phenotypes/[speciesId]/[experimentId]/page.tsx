@@ -5,7 +5,9 @@ import {
 import Mixpanel from "mixpanel";
 import { getExperiment } from "./getExperiment";
 import {
+  countOf,
   groupByWave,
+  modeSummary,
   waveKey,
   waveLabel,
   waveScanDateRange,
@@ -13,6 +15,7 @@ import {
 import { PlateList } from "./PlateList";
 import {
   Breadcrumb,
+  ModeLabel,
   formatExperimentName,
   formatScanDateRange,
 } from "./ui";
@@ -94,17 +97,13 @@ export default async function PlateExperiment({
           </p>
           <div className="table-auto select-none">
             {waves.map((wave) => {
-              const timepoints = wave.plates.length
-                ? Math.max(...wave.plates.map((p) => p.scans.length))
-                : 0;
+              const { label, timepoints } = modeSummary(wave.plates);
               const { first, last } = waveScanDateRange(wave.plates);
               const range = formatScanDateRange(first, last);
               const stats = [
                 range ? `Scanned ${range}` : null,
-                `${wave.plates.length} plate${wave.plates.length === 1 ? "" : "s"}`,
-                timepoints > 0
-                  ? `${timepoints} time point${timepoints === 1 ? "" : "s"}`
-                  : null,
+                countOf(wave.plates.length, "plate"),
+                timepoints > 0 ? countOf(timepoints, "time point") : null,
               ]
                 .filter(Boolean)
                 .join(" · ");
@@ -119,6 +118,7 @@ export default async function PlateExperiment({
                       >
                         {waveLabel(wave.waveNumber)}
                       </Link>
+                      {label && <ModeLabel label={label} />}
                     </div>
                     {stats && (
                       <div className="mt-2 text-sm text-neutral-400">

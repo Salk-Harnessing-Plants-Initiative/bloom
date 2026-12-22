@@ -7,6 +7,12 @@ interface PlateImageProps {
   path: string | null;
   alt?: string;
   className?: string;
+  /** Pixel width requested for the inline image. */
+  width?: number;
+  /** `contain` shows the whole plate; `cover` fills the box and crops. */
+  fit?: "cover" | "contain";
+  /** False inside another control: a plain image that opens nothing. */
+  interactive?: boolean;
 }
 
 // Plate-scanner objects live in the `graviscan-images` logical bucket;
@@ -23,12 +29,12 @@ interface PlateImageProps {
 
 const STORAGE_BUCKET = "graviscan-images";
 
-async function getThumbUrl(path: string): Promise<string> {
+async function getThumbUrl(path: string, width: number): Promise<string> {
   const supabase = createClientSupabaseClient();
   const { data } = await supabase.storage
     .from(STORAGE_BUCKET)
     .createSignedUrl(path, 3600, {
-      transform: { width: 480, quality: 80 },
+      transform: { width, quality: 80 },
     });
   return data?.signedUrl ?? "";
 }
@@ -47,6 +53,9 @@ export function PlateImage({
   path,
   alt = "",
   className = "w-[160px] h-[160px]",
+  width = 480,
+  fit = "cover",
+  interactive = true,
 }: PlateImageProps) {
   const [thumb, setThumb] = useState<string | null>(null);
   const [full, setFull] = useState<string | null>(null);
@@ -55,9 +64,9 @@ export function PlateImage({
 
   useEffect(() => {
     if (!path) return;
-    getThumbUrl(path).then(setThumb);
-    getFullUrl(path).then(setFull);
-  }, [path]);
+    getThumbUrl(path, width).then(setThumb);
+    if (interactive) getFullUrl(path).then(setFull);
+  }, [path, width, interactive]);
 
   useEffect(() => {
     if (!open) return;
@@ -92,6 +101,21 @@ export function PlateImage({
     );
   }
 
+  const image = (
+    <img
+      src={thumb}
+      alt={alt}
+      className={`h-full w-full ${fit === "contain" ? "object-contain" : "object-cover"}`}
+      onError={() => setFailed(true)}
+    />
+  );
+
+  if (!interactive) {
+    return (
+      <div className={`${className} overflow-hidden rounded-md`}>{image}</div>
+    );
+  }
+
   return (
     <>
       <button
@@ -100,12 +124,7 @@ export function PlateImage({
         className={`${className} block overflow-hidden rounded-md border border-stone-200 transition hover:border-lime-700`}
         aria-label={`Open ${alt || "image"} full view`}
       >
-        <img
-          src={thumb}
-          alt={alt}
-          className="h-full w-full object-cover"
-          onError={() => setFailed(true)}
-        />
+        {image}
       </button>
 
       {open && (

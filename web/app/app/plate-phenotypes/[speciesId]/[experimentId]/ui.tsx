@@ -44,6 +44,15 @@ export function Breadcrumb({ trail }: { trail: Crumb[] }) {
   );
 }
 
+// Which scan mode a wave or experiment holds.
+export function ModeLabel({ label }: { label: string }) {
+  return (
+    <span className="ml-2 inline-block rounded-full border border-stone-300 px-2 py-0.5 align-middle text-xs font-normal text-stone-500">
+      {label}
+    </span>
+  );
+}
+
 // Simple title + plate-count header for the per-wave plates page.
 export function ExperimentHeaderless({
   title,
