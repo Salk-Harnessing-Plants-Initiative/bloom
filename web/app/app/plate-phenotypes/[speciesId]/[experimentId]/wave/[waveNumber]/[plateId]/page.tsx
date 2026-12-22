@@ -137,20 +137,6 @@ export default async function WavePlateDetail({
     .filter(Boolean)
     .join(" · ");
 
-  const videoSection = showVideo && (
-    <div className="mb-8">
-      <SectionHeading>Growth time-lapse</SectionHeading>
-      <PlateVideo
-        experimentId={Number(experimentId)}
-        plateId={decodedPlateId}
-        waveNumber={wave}
-        objectPath={video?.object_path ?? null}
-        storedFrames={video?.frame_count ?? null}
-        availableFrames={encodableFrameCount(scans)}
-      />
-    </div>
-  );
-
   return (
     <div>
       <Breadcrumb trail={trail} />
@@ -182,13 +168,10 @@ export default async function WavePlateDetail({
       )}
 
       {hasSeries && (
-        <>
-          {videoSection}
-          <div className="mb-8">
-            <SectionHeading>Time points</SectionHeading>
-            <PlateTimeSeries points={series.map(toTimePoint)} />
-          </div>
-        </>
+        <div className="mb-8">
+          <SectionHeading>Time points</SectionHeading>
+          <PlateTimeSeries points={series.map(toTimePoint)} />
+        </div>
       )}
 
       {singles.length > 0 ? (
@@ -205,7 +188,19 @@ export default async function WavePlateDetail({
         <PlateSections sections={sections} />
       )}
 
-      {!hasSeries && videoSection}
+      {showVideo && (
+        <div className="mb-8">
+          <SectionHeading>Growth time-lapse</SectionHeading>
+          <PlateVideo
+            experimentId={Number(experimentId)}
+            plateId={decodedPlateId}
+            waveNumber={wave}
+            objectPath={video?.object_path ?? null}
+            storedFrames={video?.frame_count ?? null}
+            availableFrames={encodableFrameCount(scans)}
+          />
+        </div>
+      )}
     </div>
   );
 }

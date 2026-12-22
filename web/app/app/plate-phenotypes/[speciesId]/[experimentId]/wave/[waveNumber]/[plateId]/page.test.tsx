@@ -96,9 +96,9 @@ describe("plate page", () => {
     expect(screen.getByText(/^3 scans/)).toBeTruthy();
   });
 
-  it("puts the time-lapse first for a continuous run", async () => {
+  it("keeps time points on top and the time-lapse last for a continuous run", async () => {
     await open([scan("continuous", "Col-0"), scan("continuous", "Col-0")]);
-    expect(headings()).toEqual(["Growth time-lapse", "Time points", "Sections"]);
+    expect(headings()).toEqual(["Time points", "Sections", "Growth time-lapse"]);
     expect(screen.queryByTestId("singles")).toBeNull();
   });
 
