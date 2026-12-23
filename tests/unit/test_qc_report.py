@@ -53,6 +53,29 @@ def test_a_named_run_off_its_list_points_to_the_problem_not_to_no_list(tmp_path)
     assert f"- {problem}" in text
 
 
+def test_a_noisy_named_run_says_passed_with_warnings_and_lists_them(tmp_path):
+    warning = "only 12% of barcodes are exactly on the Multiome GEX list, but 34% are on it or one base off"
+    text = readme(tmp_path, chemistry_named="ARC-v1", chemistry_guess={**ARC, "share_of_barcodes": 0.12},
+                  share_within_one_base=0.34, warnings=[warning])
+    assert "**Result: PASSED WITH WARNINGS**" in text
+    assert "34% are on the named list or one base off, at most what Cell Ranger can correct." in text
+    assert f"## Warnings\n\n- {warning}" in text
+    assert "## Problems" not in text
+
+
+def test_a_near_miss_shows_its_share_within_one_base(tmp_path):
+    problem = "the run names ARC-v1 (Multiome GEX), but only 3% of barcodes are on its list; 9% are on it"
+    text = readme(tmp_path, chemistry_named="ARC-v1", share_within_one_base=0.09, problems=[problem], passed=False)
+    assert "**Result: PROBLEMS FOUND**" in text
+    assert "9% are on the named list or one base off" in text
+
+
+def test_a_clean_run_just_says_passed(tmp_path):
+    text = readme(tmp_path, chemistry_guess={**V3, "share_of_barcodes": 0.97})
+    assert "**Result: PASSED**" in text
+    assert "one base off" not in text
+
+
 def test_a_summary_from_before_named_chemistries_still_reads(tmp_path):
     summary = {"chemistry_guess": {**V3, "share_of_barcodes": 0.9}}
     base_text = readme(tmp_path, **summary)

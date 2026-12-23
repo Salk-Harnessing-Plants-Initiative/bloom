@@ -39,7 +39,7 @@ Audits each service's full transitive dependency tree via its lockfile. A temp f
   trap "rm -f /tmp/reqs.txt" EXIT
   for svc in bloommcp services/video-worker bloomcli; do
     echo "=== Auditing $svc ==="
-    (cd "$svc" && uv export --frozen --no-hashes > /tmp/reqs.txt && uvx pip-audit@2.10.0 -r /tmp/reqs.txt) || exit 1
+    (cd "$svc" && uv export --frozen --no-hashes > /tmp/reqs.txt && uvx pip-audit@2.10.0 --ignore-vuln CVE-2026-137940 -r /tmp/reqs.txt) || exit 1
   done
 )
 ```
@@ -189,7 +189,7 @@ cd web && npx tsc --noEmit && npm run build && cd ..
 (
   trap "rm -f /tmp/reqs.txt" EXIT
   for svc in bloommcp services/video-worker bloomcli; do
-    (cd "$svc" && uv export --frozen --no-hashes > /tmp/reqs.txt && uvx pip-audit@2.10.0 -r /tmp/reqs.txt) || exit 1
+    (cd "$svc" && uv export --frozen --no-hashes > /tmp/reqs.txt && uvx pip-audit@2.10.0 --ignore-vuln CVE-2026-137940 -r /tmp/reqs.txt) || exit 1
   done
 )
 

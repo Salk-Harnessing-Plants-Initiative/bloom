@@ -20,7 +20,7 @@ export async function getExperiment(
   const { data, error } = await (supabase as unknown as SupabaseClient<unknown>)
     .from("gravi_experiments")
     .select(
-      "id, name, system_name, species(id, common_name), cyl_scientists(scientist_name, email), accessions(name), gravi_scans(id, plate_id, plate_index, wave_number, capture_date, gravi_images(object_path), gravi_scan_metadata_accession(plate_id, accession_name, wave_number, gravi_scan_metadata_sections(plate_section_id, medium, gravi_scan_metadata_section_plants(plant_qr))))",
+      "id, name, system_name, species(id, common_name), cyl_scientists(scientist_name, email), accessions(name), gravi_scans(id, plate_id, plate_index, wave_number, cycle_number, capture_date, gravi_images(object_path), gravi_scan_sessions(scan_mode), gravi_scan_metadata_accession(plate_id, accession_name, wave_number, gravi_scan_metadata_sections(plate_section_id, medium, gravi_scan_metadata_section_plants(plant_qr))))",
     )
     .eq("id", experimentId)
     .single();

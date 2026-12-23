@@ -10,33 +10,27 @@ import {
   PlateTimeSeries,
   type TimePoint,
 } from "@/components/recent-phenotypes-by-plate-scanner/PlateTimeSeries";
-import { parseWaveKey, waveLabel } from "../../../plateGrouping";
+import {
+  PlateSections,
+  SectionHeading,
+  type PlateMetadata,
+} from "@/components/recent-phenotypes-by-plate-scanner/PlateSections";
+import { PlateSingleScans } from "@/components/recent-phenotypes-by-plate-scanner/PlateSingleScans";
+import {
+  countOf,
+  latestMetadata,
+  parseWaveKey,
+  splitByMode,
+  waveLabel,
+  type ModeScan,
+} from "../../../plateGrouping";
 import { Breadcrumb, formatExperimentName } from "../../../ui";
 
-interface PlantRow {
-  plant_qr: string;
-}
-
-interface SectionRow {
-  plate_section_id: string;
-  medium: string | null;
-  gravi_scan_metadata_section_plants: PlantRow[];
-}
-
-interface MetadataRow {
+interface ScanRow extends ModeScan {
   id: number;
-  plate_id: string;
-  accession_name: string;
-  wave_number: number | null;
-  custom_note: string | null;
-  gravi_scan_metadata_sections: SectionRow[];
-}
-
-interface ScanRow {
-  id: number;
-  cycle_number: number | null;
   capture_date: string;
   gravi_images: { object_path: string } | null;
+  gravi_scan_metadata_accession: PlateMetadata | null;
 }
 
 // frame_count is nullable: rows written before it existed have none, and the
@@ -76,9 +70,8 @@ export default async function WavePlateDetail({
     url: `/app/plate-phenotypes/${speciesId}/${experimentId}/wave/${waveNumber}/${plateId}`,
   });
 
-  const [experiment, metadata, scans, video] = await Promise.all([
+  const [experiment, scans, video] = await Promise.all([
     getExperiment(Number(experimentId)),
-    getPlateMetadata(decodedPlateId, wave),
     getPlateScans(Number(experimentId), decodedPlateId, wave),
     getPlateVideo(Number(experimentId), decodedPlateId, wave),
   ]);
@@ -110,14 +103,35 @@ export default async function WavePlateDetail({
     );
   }
 
+  if (!scans) {
+    return (
+      <div>
+        <Breadcrumb trail={trail} />
+        <div role="alert" className="text-sm text-red-700">
+          Could not load this plate&apos;s scans. Reload the page to try again.
+        </div>
+      </div>
+    );
+  }
+
+  // Read through the scans: plate ids repeat across experiments, so matching on
+  // plate and wave alone could show another experiment's accession.
+  const metadata = latestMetadata(scans);
   const sections = metadata?.gravi_scan_metadata_sections ?? [];
 
-  const timePoints: TimePoint[] = (scans ?? []).map((s) => ({
-    scan_id: s.id,
-    capture_date: s.capture_date,
-    cycle_number: s.cycle_number,
-    object_path: s.gravi_images?.object_path ?? null,
-  }));
+  const { series, singles } = splitByMode(scans);
+  const hasSeries = series.length > 0;
+  // A stored video stays reachable even when the plate has only single scans.
+  const showVideo = hasSeries || video !== null;
+  const counts = [
+    hasSeries ? countOf(series.length, "time point") : null,
+    singles.length > 0
+      ? countOf(singles.length, hasSeries ? "single scan" : "scan")
+      : null,
+    countOf(sections.length, "section"),
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
     <div>
@@ -139,65 +153,60 @@ export default async function WavePlateDetail({
             .join(" · ")}
         </div>
         <div className="mt-2 text-lg font-medium text-stone-700">
-          {timePoints.length} time point{timePoints.length === 1 ? "" : "s"} ·{" "}
-          {sections.length} section{sections.length === 1 ? "" : "s"}
+          {counts}
         </div>
       </div>
 
-      <div className="mb-8">
-        <h2 className="mb-2 text-sm uppercase tracking-widest text-stone-500">
-          Time points
-        </h2>
-        <PlateTimeSeries points={timePoints} />
-      </div>
-
-      {sections.length > 0 && (
-        <div className="mb-8">
-          <h2 className="mb-2 text-sm uppercase tracking-widest text-stone-500">
-            Sections
-          </h2>
-          <div className="space-y-1">
-            {sections.map((section) => (
-              <div
-                key={section.plate_section_id}
-                className="text-sm text-stone-700"
-              >
-                <span className="font-medium">{section.plate_section_id}</span>
-                {section.medium && (
-                  <span className="ml-2 text-xs text-stone-400">
-                    ({section.medium})
-                  </span>
-                )}
-                <span className="ml-3 text-stone-500">
-                  {section.gravi_scan_metadata_section_plants
-                    .map((p) => p.plant_qr)
-                    .join(", ") || (
-                    <span className="italic text-stone-400">
-                      no plants registered
-                    </span>
-                  )}
-                </span>
-              </div>
-            ))}
-          </div>
+      {scans.length === 0 && (
+        <div className="mb-8 text-sm italic text-stone-400">
+          No scans captured yet.
         </div>
       )}
 
-      <div className="mb-8">
-        <h2 className="mb-2 text-sm uppercase tracking-widest text-stone-500">
-          Growth time-lapse
-        </h2>
-        <PlateVideo
-          experimentId={Number(experimentId)}
-          plateId={decodedPlateId}
-          waveNumber={wave}
-          objectPath={video?.object_path ?? null}
-          storedFrames={video?.frame_count ?? null}
-          availableFrames={encodableFrameCount(scans)}
+      {hasSeries && (
+        <div className="mb-8">
+          <SectionHeading>Time points</SectionHeading>
+          <PlateTimeSeries points={series.map(toTimePoint)} />
+        </div>
+      )}
+
+      {singles.length > 0 ? (
+        <PlateSingleScans
+          title={hasSeries || singles.length > 1 ? "Single scans" : "Scan"}
+          scans={singles.map((s) => ({
+            ...toTimePoint(s),
+            metadata: s.gravi_scan_metadata_accession,
+          }))}
+          plateMetadata={metadata}
         />
-      </div>
+      ) : (
+        <PlateSections sections={sections} />
+      )}
+
+      {showVideo && (
+        <div className="mb-8">
+          <SectionHeading>Growth time-lapse</SectionHeading>
+          <PlateVideo
+            experimentId={Number(experimentId)}
+            plateId={decodedPlateId}
+            waveNumber={wave}
+            objectPath={video?.object_path ?? null}
+            storedFrames={video?.frame_count ?? null}
+            availableFrames={encodableFrameCount(scans)}
+          />
+        </div>
+      )}
     </div>
   );
+}
+
+function toTimePoint(s: ScanRow): TimePoint {
+  return {
+    scan_id: s.id,
+    capture_date: s.capture_date,
+    cycle_number: s.cycle_number,
+    object_path: s.gravi_images?.object_path ?? null,
+  };
 }
 
 async function getExperiment(
@@ -213,29 +222,6 @@ async function getExperiment(
     console.error("[wave plate detail] experiment fetch error:", error);
   }
   return (data as ExperimentRow | null) ?? null;
-}
-
-// Metadata for one plate IN ONE WAVE. gravi_scan_metadata_accession is keyed
-// (accession, plate, wave), so filtering on plate + wave returns the row for
-// this wave only — not an arbitrary wave's row.
-async function getPlateMetadata(
-  plateId: string,
-  wave: number | null,
-): Promise<MetadataRow | null> {
-  const supabase = await createServerSupabaseClient();
-  let query = (supabase as unknown as SupabaseClient<unknown>)
-    .from("gravi_scan_metadata_accession")
-    .select(
-      "id, plate_id, accession_name, wave_number, custom_note, gravi_scan_metadata_sections(plate_section_id, medium, gravi_scan_metadata_section_plants(plant_qr))",
-    )
-    .eq("plate_id", plateId);
-  query = wave === null ? query.is("wave_number", null) : query.eq("wave_number", wave);
-
-  const { data, error } = await query.limit(1).maybeSingle();
-  if (error) {
-    console.error("[wave plate detail] metadata fetch error:", error);
-  }
-  return (data as MetadataRow | null) ?? null;
 }
 
 // Growth video for one plate IN ONE WAVE — gravi_plate_videos is keyed
@@ -265,16 +251,18 @@ async function getPlateVideo(
 }
 
 // Scans for one plate IN ONE WAVE — filtered by wave_number so timepoints are
-// this wave's only (not every wave's Plate_N merged together).
+// this wave's only (not every wave's Plate_N merged together). Null if the load failed.
 async function getPlateScans(
   experimentId: number,
   plateId: string,
   wave: number | null,
-): Promise<ScanRow[]> {
+): Promise<ScanRow[] | null> {
   const supabase = await createServerSupabaseClient();
   let query = (supabase as unknown as SupabaseClient<unknown>)
     .from("gravi_scans")
-    .select("id, cycle_number, capture_date, gravi_images(object_path)")
+    .select(
+      "id, cycle_number, capture_date, gravi_images(object_path), gravi_scan_sessions(scan_mode), gravi_scan_metadata_accession(id, plate_id, accession_name, wave_number, custom_note, gravi_scan_metadata_sections(plate_section_id, medium, gravi_scan_metadata_section_plants(plant_qr)))",
+    )
     .eq("experiment_id", experimentId)
     .eq("plate_id", plateId);
   query = wave === null ? query.is("wave_number", null) : query.eq("wave_number", wave);
@@ -282,6 +270,7 @@ async function getPlateScans(
   const { data, error } = await query.order("capture_date", { ascending: true });
   if (error) {
     console.error("[wave plate detail] scans fetch error:", error);
+    return null;
   }
   return (data as ScanRow[] | null) ?? [];
 }
