@@ -44,6 +44,15 @@ export function Breadcrumb({ trail }: { trail: Crumb[] }) {
   );
 }
 
+// Which scan mode a wave or experiment holds.
+export function ModeLabel({ label }: { label: string }) {
+  return (
+    <span className="ml-2 inline-block rounded-full border border-stone-300 px-2 py-0.5 align-middle text-xs font-normal text-stone-500">
+      {label}
+    </span>
+  );
+}
+
 // Simple title + plate-count header for the per-wave plates page.
 export function ExperimentHeaderless({
   title,
@@ -82,7 +91,7 @@ export function formatScanDateRange(
   if (!first && !last) return null;
   const a = first ?? last!;
   const b = last ?? first!;
-  if (a === b) return formatDate(a);
+  if (formatDate(a) === formatDate(b)) return formatDate(a);
   const sameYear = new Date(a).getFullYear() === new Date(b).getFullYear();
   const start = sameYear
     ? formatDate(a, { month: "short", day: "numeric" })
