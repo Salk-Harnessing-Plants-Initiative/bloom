@@ -5,10 +5,20 @@ import {
   getUser,
 } from "@/lib/supabase/server";
 import Mixpanel from "mixpanel";
+import {
+  countOf,
+  modeSummary,
+  scansByPlate,
+  splitByMode,
+  type ModeScan,
+  type PlateKeyScan,
+} from "./[experimentId]/plateGrouping";
+import { ModeLabel } from "./[experimentId]/ui";
 import { formatScannerTime } from "@/components/recent-phenotypes-by-plate-scanner/plate-times";
 
 interface SessionRow {
   id: number;
+  scan_mode: string;
   started_at: string | null;
   total_cycles: number | null;
   duration_seconds: number | null;
@@ -16,9 +26,7 @@ interface SessionRow {
   phenotypers: { first_name: string | null; last_name: string | null } | null;
 }
 
-interface ScanRow {
-  plate_id: string | null;
-}
+type ScanRow = ModeScan & PlateKeyScan;
 
 interface GraviExperimentRow {
   id: number;
@@ -86,33 +94,38 @@ export default async function PlateSpecies({
 
           const latest = latestSession(experiment.gravi_scan_sessions);
           const scannedOn = formatDate(latest?.started_at);
-          const duration = formatDuration(
-            latest?.actual_duration_seconds ?? latest?.duration_seconds ?? null,
+          const plates = scansByPlate(experiment.gravi_scans ?? []);
+          // Time points are counted from gravi_scans, matching the experiment
+          // detail page (total_cycles from the session config can disagree with
+          // the recorded scan count by ±1).
+          const { label: modeLabel, timepoints } = modeSummary(
+            plates.map(splitByMode),
           );
-          // Per-plate timepoint count derived from gravi_scans, matching the
-          // experiment detail page (total_cycles from the session config can
-          // disagree with the recorded scan count by ±1).
-          const timepoints = perPlateTimepointCount(experiment.gravi_scans);
+          const latestRun = latestSession(
+            experiment.gravi_scan_sessions?.filter(
+              (s) => s.scan_mode === "continuous",
+            ),
+          );
+          const duration = formatDuration(
+            latestRun?.actual_duration_seconds ??
+              latestRun?.duration_seconds ??
+              null,
+          );
           const sessionCount = experiment.gravi_scan_sessions?.length ?? 0;
-          const plateCount = uniquePlateCount(experiment.gravi_scans);
           const phenotypers = uniquePhenotyperNames(
             experiment.gravi_scan_sessions,
           );
 
           const timeSeries =
-            timepoints > 0 && duration
-              ? `${timepoints} time point${timepoints === 1 ? "" : "s"} collected over ${duration}`
-              : timepoints > 0
-                ? `${timepoints} time point${timepoints === 1 ? "" : "s"}`
-                : duration
-                  ? `Collected over ${duration}`
-                  : null;
+            timepoints > 0
+              ? `${countOf(timepoints, "time point")}${duration ? ` collected over ${duration}` : ""}`
+              : null;
 
           const stats = [
             accessionName,
             scannedOn ? `Scanned ${scannedOn}` : null,
             timeSeries,
-            `${plateCount} plate${plateCount === 1 ? "" : "s"}`,
+            countOf(plates.length, "plate"),
             sessionCount > 1 ? `${sessionCount} sessions` : null,
           ]
             .filter(Boolean)
@@ -146,6 +159,7 @@ export default async function PlateSpecies({
                       {experiment.system_name}
                     </span>
                   )}
+                  {modeLabel && <ModeLabel label={modeLabel} />}
                   {scientistEmail && (
                     <a
                       href={`mailto:${scientistEmail}`}
@@ -235,27 +249,6 @@ function formatDuration(seconds: number | null): string | null {
   return `${s}s`;
 }
 
-function uniquePlateCount(scans: ScanRow[] | null | undefined): number {
-  if (!scans) return 0;
-  const set = new Set<string>();
-  for (const s of scans) {
-    if (s.plate_id) set.add(s.plate_id);
-  }
-  return set.size;
-}
-
-function perPlateTimepointCount(
-  scans: ScanRow[] | null | undefined,
-): number {
-  if (!scans || scans.length === 0) return 0;
-  const counts = new Map<string, number>();
-  for (const s of scans) {
-    if (!s.plate_id) continue;
-    counts.set(s.plate_id, (counts.get(s.plate_id) ?? 0) + 1);
-  }
-  return counts.size === 0 ? 0 : Math.max(...counts.values());
-}
-
 function uniquePhenotyperNames(
   sessions: SessionRow[] | null | undefined,
 ): string[] {
@@ -282,7 +275,7 @@ async function getSpeciesWithExperiments(
   const { data, error } = await (supabase as unknown as SupabaseClient<unknown>)
     .from("species")
     .select(
-      "id, common_name, gravi_experiments!inner(id, name, system_name, cyl_scientists(scientist_name, email), accessions(name), gravi_scan_sessions(id, started_at, total_cycles, duration_seconds, actual_duration_seconds, phenotypers(first_name, last_name)), gravi_scans(plate_id))",
+      "id, common_name, gravi_experiments!inner(id, name, system_name, cyl_scientists(scientist_name, email), accessions(name), gravi_scan_sessions(id, scan_mode, started_at, total_cycles, duration_seconds, actual_duration_seconds, phenotypers(first_name, last_name)), gravi_scans(plate_id, wave_number, cycle_number, gravi_scan_sessions(scan_mode)))",
     )
     .eq("id", speciesId)
     .single();
