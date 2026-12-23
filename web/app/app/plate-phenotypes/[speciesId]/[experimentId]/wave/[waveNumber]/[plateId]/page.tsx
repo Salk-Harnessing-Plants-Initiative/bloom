@@ -10,9 +10,15 @@ import {
   PlateTimeSeries,
   type TimePoint,
 } from "@/components/recent-phenotypes-by-plate-scanner/PlateTimeSeries";
+import {
+  PlateSections,
+  SectionHeading,
+  type PlateMetadata,
+} from "@/components/recent-phenotypes-by-plate-scanner/PlateSections";
 import { PlateSingleScans } from "@/components/recent-phenotypes-by-plate-scanner/PlateSingleScans";
 import {
   countOf,
+  latestMetadata,
   parseWaveKey,
   splitByMode,
   waveLabel,
@@ -20,30 +26,11 @@ import {
 } from "../../../plateGrouping";
 import { Breadcrumb, formatExperimentName } from "../../../ui";
 
-interface PlantRow {
-  plant_qr: string;
-}
-
-interface SectionRow {
-  plate_section_id: string;
-  medium: string | null;
-  gravi_scan_metadata_section_plants: PlantRow[];
-}
-
-interface MetadataRow {
-  id: number;
-  plate_id: string;
-  accession_name: string;
-  wave_number: number | null;
-  custom_note: string | null;
-  gravi_scan_metadata_sections: SectionRow[];
-}
-
 interface ScanRow extends ModeScan {
   id: number;
   capture_date: string;
   gravi_images: { object_path: string } | null;
-  gravi_scan_metadata_accession: MetadataRow | null;
+  gravi_scan_metadata_accession: PlateMetadata | null;
 }
 
 // frame_count is nullable: rows written before it existed have none, and the
@@ -116,11 +103,20 @@ export default async function WavePlateDetail({
     );
   }
 
+  if (!scans) {
+    return (
+      <div>
+        <Breadcrumb trail={trail} />
+        <div role="alert" className="text-sm text-red-700">
+          Could not load this plate&apos;s scans. Reload the page to try again.
+        </div>
+      </div>
+    );
+  }
+
   // Read through the scans: plate ids repeat across experiments, so matching on
   // plate and wave alone could show another experiment's accession.
-  const metadata =
-    scans.findLast((s) => s.gravi_scan_metadata_accession)
-      ?.gravi_scan_metadata_accession ?? null;
+  const metadata = latestMetadata(scans);
   const sections = metadata?.gravi_scan_metadata_sections ?? [];
 
   const { series, singles } = splitByMode(scans);
@@ -175,15 +171,14 @@ export default async function WavePlateDetail({
       )}
 
       {singles.length > 0 ? (
-        <div className="mb-8 grid gap-8 lg:grid-cols-[minmax(0,640px)_minmax(0,1fr)]">
-          <div className="min-w-0">
-            <SectionHeading>
-              {hasSeries || singles.length > 1 ? "Single scans" : "Scan"}
-            </SectionHeading>
-            <PlateSingleScans scans={singles.map(toTimePoint)} />
-          </div>
-          <PlateSections sections={sections} />
-        </div>
+        <PlateSingleScans
+          title={hasSeries || singles.length > 1 ? "Single scans" : "Scan"}
+          scans={singles.map((s) => ({
+            ...toTimePoint(s),
+            metadata: s.gravi_scan_metadata_accession,
+          }))}
+          plateMetadata={metadata}
+        />
       ) : (
         <PlateSections sections={sections} />
       )}
@@ -212,44 +207,6 @@ function toTimePoint(s: ScanRow): TimePoint {
     cycle_number: s.cycle_number,
     object_path: s.gravi_images?.object_path ?? null,
   };
-}
-
-function SectionHeading({ children }: { children: string }) {
-  return (
-    <h2 className="mb-2 text-sm uppercase tracking-widest text-stone-500">
-      {children}
-    </h2>
-  );
-}
-
-function PlateSections({ sections }: { sections: SectionRow[] }) {
-  if (sections.length === 0) return null;
-  return (
-    <div className="mb-8">
-      <SectionHeading>Sections</SectionHeading>
-      <div className="space-y-1">
-        {sections.map((section) => (
-          <div key={section.plate_section_id} className="text-sm text-stone-700">
-            <span className="font-medium">{section.plate_section_id}</span>
-            {section.medium && (
-              <span className="ml-2 text-xs text-stone-400">
-                ({section.medium})
-              </span>
-            )}
-            <span className="ml-3 text-stone-500">
-              {section.gravi_scan_metadata_section_plants
-                .map((p) => p.plant_qr)
-                .join(", ") || (
-                <span className="italic text-stone-400">
-                  no plants registered
-                </span>
-              )}
-            </span>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
 }
 
 async function getExperiment(
@@ -294,12 +251,12 @@ async function getPlateVideo(
 }
 
 // Scans for one plate IN ONE WAVE — filtered by wave_number so timepoints are
-// this wave's only (not every wave's Plate_N merged together).
+// this wave's only (not every wave's Plate_N merged together). Null if the load failed.
 async function getPlateScans(
   experimentId: number,
   plateId: string,
   wave: number | null,
-): Promise<ScanRow[]> {
+): Promise<ScanRow[] | null> {
   const supabase = await createServerSupabaseClient();
   let query = (supabase as unknown as SupabaseClient<unknown>)
     .from("gravi_scans")
@@ -313,6 +270,7 @@ async function getPlateScans(
   const { data, error } = await query.order("capture_date", { ascending: true });
   if (error) {
     console.error("[wave plate detail] scans fetch error:", error);
+    return null;
   }
   return (data as ScanRow[] | null) ?? [];
 }

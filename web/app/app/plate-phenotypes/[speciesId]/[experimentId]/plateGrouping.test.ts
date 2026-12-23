@@ -16,6 +16,7 @@ import {
   waveScanDateRange,
   splitByMode,
   scansByPlate,
+  latestMetadata,
   modeSummary,
   type ScanRow,
 } from "./plateGrouping";
@@ -107,6 +108,42 @@ describe("groupByWave", () => {
     ]);
     expect(waves).toHaveLength(1);
     expect(waves[0].plates).toHaveLength(1);
+  });
+});
+
+describe("plate metadata", () => {
+  const linked = (day: number, accession: string | null) =>
+    scan({
+      plate_id: "Plate_1",
+      wave_number: 1,
+      capture_date: `2026-05-0${day}T00:00:00Z`,
+      gravi_scan_metadata_accession: accession
+        ? {
+            plate_id: "Plate_1",
+            accession_name: accession,
+            wave_number: 1,
+            gravi_scan_metadata_sections: [
+              { plate_section_id: "S1", medium: null, gravi_scan_metadata_section_plants: [] },
+            ],
+          }
+        : null,
+    });
+
+  it("comes from the newest scan that has any, when the newest scan has none", () => {
+    const [plate] = groupByWave([linked(1, "old"), linked(2, "Col-0"), linked(3, null)])[0].plates;
+    expect(plate.latestScan.capture_date).toBe("2026-05-03T00:00:00Z");
+    expect(plate.accessionName).toBe("Col-0");
+    expect(plate.sections.map((s) => s.plate_section_id)).toEqual(["S1"]);
+  });
+
+  it("does not depend on the order of the scans", () => {
+    const scans = [linked(2, "Col-0"), linked(3, null), linked(1, "old")];
+    expect(latestMetadata(scans)?.accession_name).toBe("Col-0");
+    expect(latestMetadata([...scans].reverse())?.accession_name).toBe("Col-0");
+  });
+
+  it("is null when no scan has any", () => {
+    expect(latestMetadata([linked(1, null)])).toBeNull();
   });
 });
 

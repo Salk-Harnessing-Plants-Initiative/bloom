@@ -100,6 +100,17 @@ export function scansByPlate<T extends PlateKeyScan>(scans: T[]): T[][] {
   return [...byWavePlate.values()];
 }
 
+// A plate's metadata: from its newest scan that has any, since some scans are not linked to it.
+export function latestMetadata<M>(
+  scans: { capture_date: string; gravi_scan_metadata_accession: M | null }[],
+): M | null {
+  let newest: { date: string; metadata: M } | null = null;
+  for (const { capture_date: date, gravi_scan_metadata_accession: metadata } of scans) {
+    if (metadata && (!newest || date > newest.date)) newest = { date, metadata };
+  }
+  return newest?.metadata ?? null;
+}
+
 // The mode a set of plates holds, and its longest time series. Single scans never count as time points.
 export function modeSummary(plates: ScansByMode<unknown>[]): {
   label: string | null;
@@ -148,7 +159,7 @@ export function groupByWave(scans: ScanRow[]): WaveGroup[] {
   for (const list of scansByPlate(scans)) {
     list.sort((a, b) => b.capture_date.localeCompare(a.capture_date));
     const latest = list[0];
-    const meta = latest.gravi_scan_metadata_accession;
+    const meta = latestMetadata(list);
     plateGroups.push({
       plate_id: latest.plate_id as string,
       latestScan: latest,

@@ -91,7 +91,7 @@ export function formatScanDateRange(
   if (!first && !last) return null;
   const a = first ?? last!;
   const b = last ?? first!;
-  if (a === b) return formatDate(a);
+  if (formatDate(a) === formatDate(b)) return formatDate(a);
   const sameYear = new Date(a).getFullYear() === new Date(b).getFullYear();
   const start = sameYear
     ? formatDate(a, { month: "short", day: "numeric" })

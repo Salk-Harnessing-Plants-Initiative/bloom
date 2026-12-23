@@ -4,21 +4,27 @@ import { cleanup, render, screen } from "@testing-library/react";
 
 const db = vi.hoisted(() => ({
   rows: {} as Record<string, unknown>,
-  calls: [] as { table: string; filters: Record<string, unknown> }[],
+  errors: {} as Record<string, unknown>,
+  calls: [] as { table: string; select: string; filters: Record<string, unknown> }[],
 }));
 
 vi.mock("@/lib/supabase/server", () => ({
   createServerSupabaseClient: async () => ({
     from: (table: string) => {
       const filters: Record<string, unknown> = {};
-      db.calls.push({ table, filters });
-      const result = { data: db.rows[table] ?? null, error: null };
+      const call = { table, select: "", filters };
+      db.calls.push(call);
+      const result = { data: db.rows[table] ?? null, error: db.errors[table] ?? null };
       const query: Record<string, unknown> = {
         single: async () => result,
         maybeSingle: async () => result,
         then: (ok: (r: typeof result) => unknown) => Promise.resolve(result).then(ok),
       };
-      for (const m of ["select", "order", "limit"]) query[m] = () => query;
+      query.select = (columns: string) => {
+        call.select = columns;
+        return query;
+      };
+      for (const m of ["order", "limit"]) query[m] = () => query;
       for (const m of ["eq", "is"])
         query[m] = (column: string, value: unknown) => {
           filters[column] = value;
@@ -37,9 +43,18 @@ vi.mock("@/components/recent-phenotypes-by-plate-scanner/PlateTimeSeries", () =>
   PlateTimeSeries: (p: { points: unknown[] }) => <div data-testid="series">{p.points.length}</div>,
 }));
 vi.mock("@/components/recent-phenotypes-by-plate-scanner/PlateSingleScans", () => ({
-  PlateSingleScans: (p: { scans: unknown[] }) => <div data-testid="singles">{p.scans.length}</div>,
+  PlateSingleScans: (p: { title: string; scans: { metadata: PlateMetadata | null }[] }) => (
+    <div>
+      <h2>{p.title}</h2>
+      <div data-testid="singles">{p.scans.length}</div>
+      <div data-testid="accessions">
+        {p.scans.map((s) => s.metadata?.accession_name ?? "none").join()}
+      </div>
+    </div>
+  ),
 }));
 
+import type { PlateMetadata } from "@/components/recent-phenotypes-by-plate-scanner/PlateSections";
 import WavePlateDetail from "./page";
 
 let id = 0;
@@ -78,13 +93,14 @@ const headings = () => screen.getAllByRole("heading").map((h) => h.textContent);
 beforeEach(() => {
   id = 0;
   db.calls = [];
+  db.errors = {};
 });
 afterEach(cleanup);
 
 describe("plate page", () => {
-  it("shows one single scan with its sections and nothing about time", async () => {
+  it("shows one single scan and nothing about time", async () => {
     await open([scan("single", "Col-0")]);
-    expect(headings()).toEqual(["Scan", "Sections"]);
+    expect(headings()).toEqual(["Scan"]);
     expect(screen.getByText("1 scan · 1 section")).toBeTruthy();
     expect(screen.queryByTestId("series")).toBeNull();
     expect(screen.queryByTestId("video")).toBeNull();
@@ -112,6 +128,43 @@ describe("plate page", () => {
   it("still shows a stored video on a plate with only single scans", async () => {
     await open([scan("single")], { object_path: "v.mp4", generated_at: null, frame_count: 1 });
     expect(headings()).toEqual(["Scan", "Growth time-lapse"]);
+  });
+
+  it("gives each single scan its own metadata", async () => {
+    await open([scan("single", "Col-0"), scan("single"), scan("single", "Ler")]);
+    expect(screen.getByTestId("accessions").textContent).toBe("Col-0,none,Ler");
+    expect(screen.getByText(/Accession Ler/)).toBeTruthy();
+  });
+
+  it("asks for each scan's mode, image and metadata", async () => {
+    await open([scan("single")]);
+    const { select } = db.calls.find((c) => c.table === "gravi_scans")!;
+    for (const part of [
+      "capture_date",
+      "cycle_number",
+      "gravi_images(object_path)",
+      "gravi_scan_sessions(scan_mode)",
+      "gravi_scan_metadata_accession(id, ",
+      "accession_name",
+      "custom_note",
+      "gravi_scan_metadata_sections(plate_section_id, medium, gravi_scan_metadata_section_plants(plant_qr))",
+    ])
+      expect(select).toContain(part);
+  });
+
+  it("says when the scans could not be loaded, instead of that there are none", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    db.errors = { gravi_scans: { message: "down" } };
+    await open([]);
+    expect(screen.getByRole("alert").textContent).toMatch(/Could not load/);
+    expect(screen.queryByText(/No scans captured yet/)).toBeNull();
+    log.mockRestore();
+  });
+
+  it("says there are no scans when the plate has none", async () => {
+    await open([]);
+    expect(screen.getByText("No scans captured yet.")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("reads metadata only through this experiment's scans", async () => {

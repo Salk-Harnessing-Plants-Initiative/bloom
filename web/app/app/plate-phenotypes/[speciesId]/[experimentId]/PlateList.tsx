@@ -73,6 +73,9 @@ function SingleCard({ plate, href }: { plate: PlateGroup; href: string }) {
     (n, s) => n + s.gravi_scan_metadata_section_plants.length,
     0,
   );
+  const media = [
+    ...new Set(plate.sections.map((s) => s.medium).filter(Boolean)),
+  ].join(", ");
   const scanned = formatScannerTime(plate.latestScan.capture_date, {
     year: "numeric",
     month: "short",
@@ -106,6 +109,7 @@ function SingleCard({ plate, href }: { plate: PlateGroup; href: string }) {
           {countOf(plate.sections.length, "section")} · {countOf(plants, "plant")}
         </div>
       )}
+      {media && <div className="text-xs text-stone-400">Medium {media}</div>}
     </li>
   );
 }

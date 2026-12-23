@@ -47,6 +47,32 @@ describe("PlateList", () => {
     ]);
   });
 
+  it("shows each medium once on a single-scan card", () => {
+    const section = (plate_section_id: string, medium: string | null) => ({
+      plate_section_id,
+      medium,
+      gravi_scan_metadata_section_plants: [],
+    });
+    show([
+      {
+        ...scan("P1", "single"),
+        gravi_scan_metadata_accession: {
+          plate_id: "P1",
+          accession_name: "Col-0",
+          wave_number: 1,
+          gravi_scan_metadata_sections: [
+            section("A", "1/2 MS"),
+            section("B", "1/2 MS"),
+            section("C", "MS"),
+            section("D", null),
+          ],
+        },
+      },
+      scan("P2", "single"),
+    ]);
+    expect(screen.getAllByText(/^Medium/).map((e) => e.textContent)).toEqual(["Medium 1/2 MS, MS"]);
+  });
+
   it("keeps rows for a continuous run, with no group headings", () => {
     show([scan("P1", "continuous", 1), scan("P1", "continuous", 2)]);
     expect(screen.getByText(/2 time points/)).toBeTruthy();
