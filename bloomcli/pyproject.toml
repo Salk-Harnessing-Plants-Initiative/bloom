@@ -32,6 +32,7 @@ dependencies = [
     # matching `uv.lock` re-lock.
     "sleap-roots-contracts>=0.1.0a9",
     "h2>=4.4.1",  # CVE-2026-71554
+    "numcodecs>=0.16.6,!=0.17.0",  # CVE-2026-149205; installed through anndata
     # `scrna hdf5 upload` reads the file's HDF5 to check its structure.
     "h5py>=3.11",
     "numpy>=1.26",
