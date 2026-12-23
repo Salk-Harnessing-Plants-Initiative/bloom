@@ -233,17 +233,19 @@ jobs:
       - name: Verify uv lockfiles are synced
         run: python scripts/check-uv-locks.py
 
+      # CVE-2026-137940 (pillow ImageMath crash) has no fixed release yet, and we
+      # don't use ImageMath. Drop the ignore from the three audits below once pillow ships a fix.
       # Checks bloommcp server Python packages for vulnerabilities
       - name: Audit bloommcp dependencies
-        run: cd bloommcp && uv export --frozen --no-hashes | uvx pip-audit@2.10.0 --ignore-vuln PYSEC-2025-183 --ignore-vuln PYSEC-2024-277 -r /dev/stdin
+        run: cd bloommcp && uv export --frozen --no-hashes | uvx pip-audit@2.10.0 --ignore-vuln CVE-2026-137940 --ignore-vuln PYSEC-2025-183 --ignore-vuln PYSEC-2024-277 -r /dev/stdin
 
       # Checks video-worker Python packages for vulnerabilities
       - name: Audit video-worker dependencies
-        run: cd services/video-worker && uv export --frozen --no-hashes | uvx pip-audit@2.10.0 -r /dev/stdin
+        run: cd services/video-worker && uv export --frozen --no-hashes | uvx pip-audit@2.10.0 --ignore-vuln CVE-2026-137940 -r /dev/stdin
 
       # Checks workflows Python packages for vulnerabilities
       - name: Audit workflows dependencies
-        run: cd services/workflows && uv export --frozen --no-hashes | uvx pip-audit@2.10.0 -r /dev/stdin
+        run: cd services/workflows && uv export --frozen --no-hashes | uvx pip-audit@2.10.0 --ignore-vuln CVE-2026-137940 -r /dev/stdin
 
       # Checks bloomcli (bloomctl CLI) Python packages for vulnerabilities
       - name: Audit bloomcli dependencies
