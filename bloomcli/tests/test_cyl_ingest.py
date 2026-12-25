@@ -2805,8 +2805,17 @@ def test_batch_ingest_cli_run_id_with_no_manifest_fails_loud_and_still_reconcile
     assert inserted == [], "an unscoped fallback would ingest every envelope in the shared dir"
     assert reconciled == ["wf-a"]
     # The scans' envelopes may exist, so the durable DB message must not say none was produced.
-    assert "run manifest" in reconciled.error_messages[0]
-    assert "no result produced" not in reconciled.error_messages[0]
+    message = reconciled.error_messages[0]
+    assert "run manifest" in message
+    assert "no result produced" not in message
+    # An all-fail stage-in leaves no manifest and no envelope (bloom #1000), so the durable
+    # message must cover both causes, point at the images-downloader log, and not assert a
+    # result may exist or send the operator to re-dispatch a run whose download already failed.
+    assert message == ing.NO_RUN_MANIFEST_MESSAGE
+    assert "no scan" in message and "staged" in message
+    assert "images-downloader" in message
+    assert "result may exist" not in message
+    assert "re-dispatch" not in message
     payload = {entry["scan_key"]: entry for entry in json.loads(result.output)}
     entry = payload["<run-manifest>"]
     assert entry["status"] == "failed"

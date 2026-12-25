@@ -1158,8 +1158,12 @@ bloomctl cyl batch-ingest-result <envelopes_dir>
     for this run** — neither file, or only a legacy file naming a different
     run (stale, or another run's) — nothing is ingested: the batch reports a
     failed `scan_key="<run-manifest>"` entry naming the files (and both run
-    ids), still makes the reconciliation call below, recording that no run
-    manifest reached write-back, and exits `1`. It never falls back to
+    ids), still makes the reconciliation call below, recording on each closed
+    scan that no run manifest reached write-back — either the images-downloader
+    staged no scan for this run (check its pod log for the download error) or
+    its manifest did not reach write-back — and exits `1`. That message does not
+    claim the scan's result may exist, and does not tell the operator to
+    re-dispatch a run whose download already failed (bloom #1000). It never falls back to
     ingesting every envelope in a directory that other runs share, or to
     another run's scope. A per-run file naming a different run, or an
     `ARGO_WORKFLOW_NAME` the contract rejects, fails before anything is

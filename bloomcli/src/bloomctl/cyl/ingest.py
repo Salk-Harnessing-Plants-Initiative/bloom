@@ -670,8 +670,9 @@ _RECONCILE_RPC_NAME = "fail_cyl_pipeline_run_scans_without_result"
 
 NO_RESULT_MESSAGE = "no result produced for this scan by write-back"
 NO_RUN_MANIFEST_MESSAGE = (
-    "write-back found no run manifest for this run, so nothing was ingested; the scan's "
-    "result may exist — re-dispatch the run"
+    "write-back found no run manifest for this run, so nothing was ingested: either the "
+    "images-downloader staged no scan for this run (check its pod log for the download "
+    "error), or its manifest did not reach write-back"
 )
 # scan_key of the synthetic batch entries that report a batch-level failure rather than one
 # envelope's: no run manifest for this run, and a failed reconciliation call.

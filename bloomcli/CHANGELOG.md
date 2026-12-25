@@ -8,6 +8,15 @@ and this project uses [PEP 440](https://peps.python.org/pep-0440/) versioning
 
 ## [Unreleased]
 
+### Fixed
+
+- `cyl batch-ingest-result`: when the run has no run manifest — as after an all-fail stage-in,
+  where nothing was staged and so no manifest was written — the message it records on each
+  closed scan no longer says the scan's result may exist or tells the operator to re-dispatch.
+  It now says no run manifest was found and nothing was ingested, that either no scan was
+  staged (check the images-downloader pod log for the download error) or its manifest did not
+  reach write-back (bloom #1000).
+
 ## [0.1.0a22] - 2026-12-07 — dataset source; download one library
 
 ### Added
